@@ -1,0 +1,21 @@
+{
+  "name": "andaaz-se",
+  "private": true,
+  "workspaces": [
+    "apps/web",
+    "services/api"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @andaaz-se/web",
+    "build": "npm run build --workspace @andaaz-se/web",
+    "build:api": "npm run build --workspace @andaaz-se/api",
+    "sam:build": "cross-env PYTHONIOENCODING=utf-8 PYTHONUTF8=1 sam build --template-file infrastructure/template.yaml",
+    "sam:validate": "cross-env PYTHONIOENCODING=utf-8 PYTHONUTF8=1 sam validate --template-file infrastructure/template.yaml",
+    "typecheck": "npm run typecheck --workspace @andaaz-se/web && npm run typecheck --workspace @andaaz-se/api",
+    "test": "npm run test --workspace @andaaz-se/api"
+  },
+  "devDependencies": {
+    "cross-env": "^10.1.0",
+    "esbuild": "^0.28.2"
+  }
+}

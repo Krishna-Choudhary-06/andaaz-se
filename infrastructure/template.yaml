@@ -1,0 +1,282 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Andaaz Se upload API — stores videos privately and creates recipe records atomically.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@v3
+  com.aws.cloudformation.Context:
+    arch: Browser -> HTTP API -> Lambda; browser sends video directly to private S3 with a short-lived URL; Lambda writes recipe + job records transactionally to DynamoDB.
+    must:
+      - Keep API and S3 CORS restricted to WebOrigin.
+      - Add user authentication before exposing these demo endpoints publicly.
+      - Never place AWS credentials in browser code.
+
+Parameters:
+  WebOrigin:
+    Type: String
+    Default: http://localhost:3000
+    AllowedPattern: '^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'
+    ConstraintDescription: Provide one web origin without a path, such as https://app.example.com.
+  DynamoDBTableName:
+    Type: String
+    Default: AndaazSeTable
+    AllowedPattern: '^[A-Za-z0-9_.-]{3,255}$'
+    ConstraintDescription: Use a valid DynamoDB table name.
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures:
+      - x86_64
+    Timeout: 15
+    MemorySize: 256
+
+Resources:
+  VideoBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Private source-video storage; account-scoped naming avoids the globally shared S3 namespace collision.
+        must:
+          - Keep all public-access blocks enabled and reject non-TLS requests.
+          - Keep browser PUTs under uploads/ and CORS limited to WebOrigin.
+          - Retain uploaded videos when the stack is removed or replaced.
+        mutable: change-with-constraints
+    Properties:
+      BucketName: !Sub 'andaaz-se-uploads-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins:
+              - !Ref WebOrigin
+            AllowedMethods:
+              - PUT
+            AllowedHeaders:
+              - Content-Type
+              - x-amz-*
+            ExposedHeaders:
+              - ETag
+            MaxAge: 300
+
+  VideoBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Prevents cleartext requests to the private upload bucket.
+        must:
+          - Keep the aws:SecureTransport deny on both bucket and object ARNs.
+    Properties:
+      Bucket: !Ref VideoBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt VideoBucket.Arn
+              - !Sub '${VideoBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  AndaazSeTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: One partition/sort-key table stores the user recipe index, recipe metadata, and upload job.
+        must:
+          - Preserve PK/SK and USER#/RECIPE#/META/JOB# key patterns used by the API.
+          - Retain recipe records when the stack is removed or replaced.
+        mutable: change-with-constraints
+    Properties:
+      TableName: !Ref DynamoDBTableName
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+
+  AndaazSeApi:
+    Type: AWS::Serverless::HttpApi
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: HTTP API provides the two lightweight upload and recipe endpoints without REST API-only features.
+        must:
+          - Keep allowed browser origins restricted to WebOrigin.
+          - Add an authorizer before public production use; CORS is not authentication.
+        mutable: change-with-constraints
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref WebOrigin
+        AllowMethods:
+          - POST
+        AllowHeaders:
+          - content-type
+        MaxAge: 300
+
+  UploadUrlLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-upload-url'
+      RetentionInDays: 14
+
+  UploadUrlRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Dedicated execution role limits the upload handler to its own logs and PutObject under uploads/.
+        must:
+          - Keep s3:PutObject scoped to uploads/* and the upload-url function.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: UploadUrlPermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: WriteFunctionLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt UploadUrlLogGroup.Arn
+              - Sid: PutVideoInUploadPrefix
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${VideoBucket.Arn}/uploads/*'
+
+  CreateRecipeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-create-recipe'
+      RetentionInDays: 14
+
+  CreateRecipeRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Dedicated execution role limits the recipe handler to its own logs and one DynamoDB transaction table.
+        must:
+          - Keep dynamodb:PutItem scoped to AndaazSeTable and the create-recipe function.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: CreateRecipePermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: WriteFunctionLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt CreateRecipeLogGroup.Arn
+              - Sid: WriteRecipeTransaction
+                Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !GetAtt AndaazSeTable.Arn
+                Condition:
+                  ArnEquals:
+                    lambda:SourceFunctionArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-create-recipe'
+
+  UploadUrlFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/upload-url.ts
+        Minify: true
+        Target: node22
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-upload-url'
+      CodeUri: ../services/api/
+      Handler: upload-url.handler
+      Role: !GetAtt UploadUrlRole.Arn
+      Environment:
+        Variables:
+          UPLOADS_BUCKET: !Ref VideoBucket
+      Events:
+        UploadUrl:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AndaazSeApi
+            Path: /recipes/upload-url
+            Method: POST
+
+  CreateRecipeFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/create-recipe.ts
+        Minify: true
+        Target: node22
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-create-recipe'
+      CodeUri: ../services/api/
+      Handler: create-recipe.handler
+      Role: !GetAtt CreateRecipeRole.Arn
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref AndaazSeTable
+      Events:
+        CreateRecipe:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AndaazSeApi
+            Path: /recipes
+            Method: POST
+
+Outputs:
+  ApiBaseUrl:
+    Description: Base URL for the upload API; set this as NEXT_PUBLIC_API_BASE_URL in the web app.
+    Value: !Sub 'https://${AndaazSeApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+  UploadBucketName:
+    Description: Private S3 bucket receiving presigned video uploads.
+    Value: !Ref VideoBucket
+  DynamoDBTableName:
+    Description: DynamoDB table storing recipe and job records.
+    Value: !Ref AndaazSeTable

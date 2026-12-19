@@ -229,6 +229,53 @@ Resources:
                 Action: dynamodb:PutItem
                 Resource: !GetAtt AndaazSeTable.Arn
 
+  MediaWorkerRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Least-privilege role for audio extraction, Amazon Transcribe jobs, and transcript metadata writes.
+        must:
+          - Scope S3 read/write actions strictly to uploads/, audio/, and transcriptions/ prefixes.
+          - Scope DynamoDB writes to AndaazSeTable.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: MediaWorkerAudioAndTranscribePermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadSourceMediaAndTranscripts
+                Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub '${VideoBucket.Arn}/uploads/*'
+                  - !Sub '${VideoBucket.Arn}/audio/*'
+                  - !Sub '${VideoBucket.Arn}/transcriptions/*'
+              - Sid: WriteExtractedAudioAndTranscripts
+                Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub '${VideoBucket.Arn}/audio/*'
+                  - !Sub '${VideoBucket.Arn}/transcriptions/*'
+              - Sid: ManageTranscriptionJobs
+                Effect: Allow
+                Action:
+                  - transcribe:StartTranscriptionJob
+                  - transcribe:GetTranscriptionJob
+                Resource: '*'
+              - Sid: WriteTranscriptReference
+                Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt AndaazSeTable.Arn
+
   UploadUrlFunction:
     Type: AWS::Serverless::Function
     Metadata:
@@ -289,3 +336,6 @@ Outputs:
   DynamoDBTableName:
     Description: DynamoDB table storing recipe and job records.
     Value: !Ref AndaazSeTable
+  MediaWorkerRoleArn:
+    Description: Least-privilege IAM role ARN for media-worker audio extraction and Transcribe jobs.
+    Value: !GetAtt MediaWorkerRole.Arn

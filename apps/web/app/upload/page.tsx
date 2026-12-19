@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import TopNav from "../../components/TopNav";
@@ -73,6 +74,7 @@ function uploadToS3WithProgress(
 }
 
 export default function UploadPage() {
+  const router = useRouter();
   const [userId, setUserId] = useState("U001");
   const [title, setTitle] = useState("");
   const [language, setLanguage] = useState<"hi-IN" | "hinglish" | "auto">("hinglish");
@@ -138,6 +140,7 @@ export default function UploadPage() {
       await uploadToS3WithProgress(uploadPayload.uploadUrl, file, setProgress);
       videoUploaded = true;
 
+      const recipeTitle = title.trim();
       const recipeResponse = await fetch(`${apiBaseUrl}/recipes`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -145,7 +148,7 @@ export default function UploadPage() {
           userId: userId.trim(),
           recipeId,
           objectKey: uploadPayload.objectKey,
-          title: title.trim(),
+          title: recipeTitle,
         }),
       });
       const recipePayload = await readSuccessfulResponse(recipeResponse);
@@ -153,12 +156,31 @@ export default function UploadPage() {
         throw new Error("The API returned an invalid recipe response.");
       }
 
+      try {
+        const existingRaw = localStorage.getItem("andaaz_se_jobs");
+        const existing = existingRaw ? (JSON.parse(existingRaw) as unknown[]) : [];
+        const nextJob = {
+          recipeId: recipePayload.recipeId,
+          jobId: "J001",
+          title: recipeTitle,
+          status: "PROCESSING",
+          updatedAt: new Date().toISOString(),
+        };
+        localStorage.setItem(
+          "andaaz_se_jobs",
+          JSON.stringify([nextJob, ...(Array.isArray(existing) ? existing : [])].slice(0, 20)),
+        );
+      } catch {
+        // Ignore storage errors in private browsing
+      }
+
       setUploadedRecipeId(recipePayload.recipeId);
-      setStatus(`Video uploaded directly to S3. Recipe ${recipePayload.recipeId} is registered.`);
+      setStatus(`Video uploaded directly to S3. Pipeline started for ${recipePayload.recipeId}.`);
       setStatusState("success");
       setFile(null);
       setTitle("");
       formRef.current?.reset();
+      router.push(`/jobs?recipeId=${encodeURIComponent(recipePayload.recipeId)}`);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "An unexpected upload error occurred.";

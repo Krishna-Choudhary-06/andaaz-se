@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from botocore.exceptions import ClientError
 
 AGENT_ROOT = Path(__file__).resolve().parents[1]
 if str(AGENT_ROOT) not in sys.path:
@@ -140,3 +141,28 @@ def test_run_recipe_agent_local_end_to_end(
     assert len(result["recipe"]["steps"]) == 4
     assert len(result["recipe"]["uncertain_details"]) >= 1
     assert (tmp_path / "R001.json").is_file()
+
+
+def test_run_recipe_agent_bedrock_falls_back_on_validation_exception(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import src.agent as agent_mod
+
+    monkeypatch.setenv("ANDAAZ_SE_USE_LOCAL", "true")
+    monkeypatch.setattr(
+        agent_mod,
+        "create_strands_agent",
+        lambda: MagicMock(
+            side_effect=ClientError(
+                {"Error": {"Code": "ValidationException", "Message": "Operation not allowed"}},
+                "Converse",
+            )
+        ),
+    )
+
+    result = run_recipe_agent("R001", provider="bedrock", local_output_dir=tmp_path)
+    assert result["recipeId"] == "R001"
+    assert any(
+        "Bedrock LLM unavailable" in detail
+        for detail in result["recipe"]["uncertain_details"]
+    )

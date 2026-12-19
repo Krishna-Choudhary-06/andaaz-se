@@ -164,6 +164,24 @@ def align_timestamps(
     ]
 
     aligned: list[dict[str, Any]] = []
+    if not segments and obs_with_sec:
+        for sec, obs in obs_with_sec:
+            action = str(obs.get("action") or "").strip()
+            state = str(obs.get("visual_state") or "").strip()
+            speech_fallback = "; ".join(part for part in (action, state) if part) or "Visual cooking step"
+            aligned.append(
+                {
+                    "timestamp": _format_mm_ss(sec),
+                    "start_time": sec,
+                    "end_time": sec + 5.0,
+                    "speech": f"[Visual only] {speech_fallback}",
+                    "visual_objects": list(obs.get("objects", [])),
+                    "visual_action": action,
+                    "visual_state": state,
+                }
+            )
+        return aligned
+
     for seg in segments:
         start_sec = _parse_timestamp_seconds(seg.get("start_time"))
         end_sec = _parse_timestamp_seconds(seg.get("end_time", start_sec))

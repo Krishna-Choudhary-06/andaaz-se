@@ -241,3 +241,19 @@ def test_record_frame_references_writes_ddb_items() -> None:
     assert written[0]["SK"] == "FRAME#F001"
     assert written[0]["s3Key"] == "frames/R001/000000.jpg"
     mock_batch.put_item.assert_called_once_with(Item=written[0])
+
+
+def test_bedrock_vision_provider_falls_back_on_validation_exception() -> None:
+    mock_bedrock = MagicMock()
+    mock_bedrock.converse.side_effect = ClientError(
+        {"Error": {"Code": "ValidationException", "Message": "Operation not allowed"}},
+        "Converse",
+    )
+
+    provider = BedrockVisionProvider(bedrock_client=mock_bedrock)
+    output = provider.analyze_batch(
+        [FrameInput(index=1, timestamp="00:00", image_bytes=b"fake-jpeg")]
+    )
+    assert len(output) == 1
+    assert output[0]["timestamp"] == "00:00"
+    assert output[0]["action"] == "cooking preparation (mock)"

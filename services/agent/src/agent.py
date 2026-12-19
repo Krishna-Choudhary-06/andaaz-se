@@ -4,9 +4,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
+
+from botocore.exceptions import ClientError
+
+logger = logging.getLogger(__name__)
+DEFAULT_GEMINI_AGENT_MODEL = "gemini-2.5-flash"
 
 from .prompts import RECIPE_AGENT_SYSTEM_PROMPT
 from .tools import (
@@ -20,7 +28,7 @@ from .tools import (
 )
 from .validators import save_validated_recipe
 
-DEFAULT_BEDROCK_AGENT_MODEL = "us.amazon.nova-lite-v1:0"
+DEFAULT_BEDROCK_AGENT_MODEL = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
 
 
 def _synthesize_local_mock_recipe(recipe_id: str) -> dict[str, Any]:
@@ -32,6 +40,12 @@ def _synthesize_local_mock_recipe(recipe_id: str) -> dict[str, Any]:
 
     steps: list[dict[str, Any]] = []
     uncertain_details: list[str] = []
+    if transcript.get("status") == "SKIPPED_SCP" or not (
+        transcript.get("segments") or (transcript.get("results") or {}).get("audio_segments")
+    ):
+        uncertain_details.append(
+            "Speech transcription unavailable; recipe steps were inferred from visual frames."
+        )
 
     for idx, entry in enumerate(aligned, start=1):
         speech = entry["speech"]
@@ -120,6 +134,96 @@ def create_strands_agent(model_id: str | None = None) -> Any:
     )
 
 
+def _post_gemini_generate(api_key: str, model_id: str, prompt: str) -> dict[str, Any]:
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model_id}:generateContent"
+    )
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(
+            {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "temperature": 0.1,
+                    "maxOutputTokens": 2048,
+                    "responseMimeType": "application/json",
+                },
+            }
+        ).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _synthesize_with_gemini(recipe_id: str) -> dict[str, Any]:
+    """Run the tool pipeline and synthesize a validated Recipe JSON via Google Gemini."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY is required for Gemini agent synthesis.")
+    raw_model = (os.getenv("GEMINI_MODEL_ID") or DEFAULT_GEMINI_AGENT_MODEL).strip()
+    if raw_model.startswith("models/"):
+        raw_model = raw_model[len("models/") :]
+    model_id = raw_model or DEFAULT_GEMINI_AGENT_MODEL
+
+    transcript = get_transcript(recipe_id)
+    observations = get_visual_observations(recipe_id)
+    aligned = align_timestamps(transcript, observations)
+    candidate_ingredients = extract_ingredients(aligned)
+    title_hint = str(transcript.get("title") or f"Recipe {recipe_id}")
+
+    prompt = (
+        f"{RECIPE_AGENT_SYSTEM_PROMPT}\n\n"
+        "Return ONLY a valid JSON object matching this exact schema:\n"
+        '{"title": str, "ingredients": [{"name": str, "quantity": str|null, "confidence": "high"|"medium"|"low"}], '
+        '"steps": [{"step": int, "instruction": str, "timestamp": str|null, "visual_cue": str|null, "confidence": "high"|"medium"|"low"}], '
+        '"uncertain_details": [str]}\n\n'
+        f"Recipe ID: {recipe_id}\n"
+        f"Title hint: {title_hint}\n"
+        f"Transcript metadata: {json.dumps({'status': transcript.get('status'), 'language': transcript.get('language')})}\n"
+        f"Aligned timeline: {json.dumps(aligned, ensure_ascii=False)}\n"
+        f"Candidate ingredients: {json.dumps(candidate_ingredients, ensure_ascii=False)}"
+    )
+
+    try:
+        payload = _post_gemini_generate(api_key, model_id, prompt)
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        logger.warning("Gemini agent HTTP %s for model '%s': %s", exc.code, model_id, body)
+        if exc.code == 404 and model_id != DEFAULT_GEMINI_AGENT_MODEL:
+            try:
+                payload = _post_gemini_generate(api_key, DEFAULT_GEMINI_AGENT_MODEL, prompt)
+            except (urllib.error.HTTPError, urllib.error.URLError) as fallback_exc:
+                logger.warning(
+                    "Gemini agent fallback model '%s' failed (%s); falling back to local mock synthesis.",
+                    DEFAULT_GEMINI_AGENT_MODEL,
+                    fallback_exc,
+                )
+                return _synthesize_local_mock_recipe(recipe_id)
+        else:
+            logger.warning(
+                "Gemini agent unavailable (HTTP %s); falling back to local mock synthesis.",
+                exc.code,
+            )
+            return _synthesize_local_mock_recipe(recipe_id)
+    except urllib.error.URLError as exc:
+        logger.warning(
+            "Gemini agent network error (%s); falling back to local mock synthesis.",
+            exc,
+        )
+        return _synthesize_local_mock_recipe(recipe_id)
+
+    candidates = payload.get("candidates") or []
+    raw_parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+    raw_text = "".join(part.get("text", "") for part in raw_parts).strip()
+    return _extract_json_object(raw_text)
+
+
 def run_recipe_agent(
     recipe_id: str,
     *,
@@ -134,17 +238,36 @@ def run_recipe_agent(
     safe_id = validate_recipe_id(recipe_id)
     selected_provider = (
         provider if provider is not None else os.getenv("AGENT_PROVIDER", "bedrock")
-    ).strip().lower()
+    ).strip().lower() or "bedrock"
 
     if selected_provider in {"mock", "local", "dry-run", "dry_run"}:
         recipe_payload = _synthesize_local_mock_recipe(safe_id)
+    elif selected_provider == "gemini":
+        recipe_payload = _synthesize_with_gemini(safe_id)
     elif selected_provider == "bedrock":
-        agent = create_strands_agent()
-        raw_response = agent(
-            f"Generate and validate the structured JSON recipe for recipe_id='{safe_id}'. "
-            "Return ONLY the final validated JSON object."
-        )
-        recipe_payload = _extract_json_object(str(raw_response))
+        try:
+            agent = create_strands_agent()
+            raw_response = agent(
+                f"Generate and validate the structured JSON recipe for recipe_id='{safe_id}'. "
+                "Return ONLY the final validated JSON object."
+            )
+            recipe_payload = _extract_json_object(str(raw_response))
+        except ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code", "")
+            if code not in {"ValidationException", "AccessDeniedException", "AccessDenied"}:
+                raise
+            logger.warning(
+                "Bedrock agent invocation unavailable for %s (%s); falling back.",
+                safe_id,
+                code,
+            )
+            if os.getenv("GEMINI_API_KEY", "").strip():
+                recipe_payload = _synthesize_with_gemini(safe_id)
+            else:
+                recipe_payload = _synthesize_local_mock_recipe(safe_id)
+                recipe_payload.setdefault("uncertain_details", []).append(
+                    "Bedrock LLM unavailable in this AWS account; recipe assembled via deterministic fallback."
+                )
     else:
         raise ValueError(f"Unsupported AGENT_PROVIDER: '{selected_provider}'.")
 

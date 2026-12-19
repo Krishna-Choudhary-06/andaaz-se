@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import logging
 import os
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, Sequence
@@ -11,11 +15,14 @@ from typing import Any, Protocol, Sequence
 import boto3
 from botocore.exceptions import ClientError
 
+logger = logging.getLogger(__name__)
+
 from ..common import validate_recipe_id
 from .extractor import ExtractedFrame
 
 DEFAULT_BATCH_SIZE = 5
 DEFAULT_BEDROCK_MODEL_ID = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+DEFAULT_GEMINI_MODEL_ID = "gemini-2.5-flash"
 
 
 class VisionProvider(Protocol):
@@ -114,14 +121,140 @@ class BedrockVisionProvider:
                 }
             )
 
-        response = self._client.converse(
-            modelId=self.model_id,
-            messages=[{"role": "user", "content": content}],
-            inferenceConfig={"temperature": 0.1, "maxTokens": 1024},
-        )
+        try:
+            response = self._client.converse(
+                modelId=self.model_id,
+                messages=[{"role": "user", "content": content}],
+                inferenceConfig={"temperature": 0.1, "maxTokens": 1024},
+            )
+        except ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code", "")
+            if code in {"ValidationException", "AccessDeniedException", "AccessDenied"}:
+                logger.warning(
+                    "Bedrock Converse unavailable (%s: %s); falling back.",
+                    code,
+                    exc,
+                )
+                if os.getenv("GEMINI_API_KEY", "").strip():
+                    return GeminiVisionProvider().analyze_batch(frames)
+                return MockVisionProvider().analyze_batch(frames)
+            raise
 
         output_parts = response["output"]["message"]["content"]
         raw_text = "".join(part.get("text", "") for part in output_parts).strip()
+        parsed = _extract_json_array(raw_text)
+
+        results: list[dict[str, Any]] = []
+        for idx, frame in enumerate(frames):
+            item = parsed[idx] if idx < len(parsed) and isinstance(parsed[idx], dict) else {}
+            results.append(_normalize_entry(item, frame.timestamp))
+        return results
+
+
+class GeminiVisionProvider:
+    """Google Gemini REST multimodal batch analyzer using standard-library HTTP."""
+
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        model_id: str | None = None,
+    ) -> None:
+        self.api_key = (api_key or os.getenv("GEMINI_API_KEY", "")).strip()
+        if not self.api_key:
+            raise ValueError("GEMINI_API_KEY is required for GeminiVisionProvider.")
+        raw_model = (
+            model_id
+            or os.getenv("GEMINI_MODEL_ID")
+            or DEFAULT_GEMINI_MODEL_ID
+        ).strip()
+        if raw_model.startswith("models/"):
+            raw_model = raw_model[len("models/") :]
+        self.model_id = raw_model or DEFAULT_GEMINI_MODEL_ID
+
+    def _post_generate_content(self, model_id: str, parts: list[dict[str, Any]]) -> dict[str, Any]:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model_id}:generateContent"
+        )
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(
+                {
+                    "contents": [{"parts": parts}],
+                    "generationConfig": {"temperature": 0.1, "maxOutputTokens": 1024},
+                }
+            ).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": self.api_key,
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def analyze_batch(self, frames: Sequence[FrameInput]) -> list[dict[str, Any]]:
+        if not frames:
+            return []
+
+        timestamps = [frame.timestamp for frame in frames]
+        prompt = (
+            "Analyze these sequential cooking video frames in order for timestamps "
+            f"{', '.join(timestamps)}. Return ONLY a valid JSON array with one object per "
+            "frame using this exact schema: "
+            '{"timestamp": "MM:SS", "objects": ["item1", "item2"], '
+            '"action": "short verb phrase", "visual_state": "short visual state"}.'
+        )
+
+        parts: list[dict[str, Any]] = [{"text": prompt}]
+        for frame in frames:
+            parts.append({"text": f"Frame at {frame.timestamp}:"})
+            parts.append(
+                {
+                    "inline_data": {
+                        "mime_type": "image/jpeg",
+                        "data": base64.b64encode(frame.image_bytes).decode("ascii"),
+                    }
+                }
+            )
+
+        try:
+            payload = self._post_generate_content(self.model_id, parts)
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            logger.warning(
+                "Gemini vision HTTP %s for model '%s': %s",
+                exc.code,
+                self.model_id,
+                body,
+            )
+            if exc.code == 404 and self.model_id != DEFAULT_GEMINI_MODEL_ID:
+                try:
+                    payload = self._post_generate_content(DEFAULT_GEMINI_MODEL_ID, parts)
+                except (urllib.error.HTTPError, urllib.error.URLError) as fallback_exc:
+                    logger.warning(
+                        "Gemini vision fallback model '%s' failed (%s); falling back to MockVisionProvider.",
+                        DEFAULT_GEMINI_MODEL_ID,
+                        fallback_exc,
+                    )
+                    return MockVisionProvider().analyze_batch(frames)
+            else:
+                logger.warning(
+                    "Gemini vision unavailable (HTTP %s); falling back to MockVisionProvider.",
+                    exc.code,
+                )
+                return MockVisionProvider().analyze_batch(frames)
+        except urllib.error.URLError as exc:
+            logger.warning(
+                "Gemini vision network error (%s); falling back to MockVisionProvider.",
+                exc,
+            )
+            return MockVisionProvider().analyze_batch(frames)
+
+        candidates = payload.get("candidates") or []
+        raw_parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+        raw_text = "".join(part.get("text", "") for part in raw_parts).strip()
         parsed = _extract_json_array(raw_text)
 
         results: list[dict[str, Any]] = []
@@ -148,18 +281,20 @@ def _extract_json_array(raw_text: str) -> list[Any]:
 
 
 def get_vision_provider(provider_name: str | None = None) -> VisionProvider:
-    """Instantiate a VisionProvider from ``provider_name`` or ``VISION_PROVIDER`` env var."""
-    selected = (
+    """Instantiate a VisionProvider from ``provider_name`` or ``VISION_PROVIDER`` (defaults to ``bedrock``)."""
+    raw = (
         provider_name
         if provider_name is not None
         else os.getenv("VISION_PROVIDER", "bedrock")
-    ).strip().lower()
+    ).strip().lower() or "bedrock"
 
-    if selected in {"mock", "dry-run", "dry_run"}:
+    if raw in {"mock", "dry-run", "dry_run"}:
         return MockVisionProvider()
-    if selected == "bedrock":
+    if raw == "gemini":
+        return GeminiVisionProvider()
+    if raw == "bedrock":
         return BedrockVisionProvider()
-    raise ValueError(f"Unsupported VISION_PROVIDER: '{selected}'.")
+    raise ValueError(f"Unsupported VISION_PROVIDER: '{raw}'.")
 
 
 def analyze_frames_in_batches(

@@ -142,6 +142,21 @@ export function createCreateRecipeHandler(
           }),
         );
 
+        await docClient.send(
+          new UpdateCommand({
+            TableName: tableName,
+            Key: { PK: recipePK, SK: "JOB#J001" },
+            UpdateExpression:
+              "SET #status = :status, executionArn = :executionArn, updatedAt = :updatedAt",
+            ExpressionAttributeNames: { "#status": "status" },
+            ExpressionAttributeValues: {
+              ":status": "PROCESSING",
+              ":executionArn": sfnResult.executionArn ?? "",
+              ":updatedAt": new Date().toISOString(),
+            },
+          }),
+        );
+
         return jsonResponse(201, {
           recipeId,
           status: "PROCESSING",

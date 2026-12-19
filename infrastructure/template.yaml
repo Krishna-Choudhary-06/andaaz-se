@@ -37,6 +37,15 @@ Parameters:
     Type: String
     Default: ''
     Description: Optional existing FFmpeg Lambda Layer ARN; leave empty to package layers/ffmpeg.
+  GeminiApiKey:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Optional Google Gemini API key used when Bedrock is unavailable or VISION_PROVIDER/AGENT_PROVIDER=gemini.
+  GeminiModelId:
+    Type: String
+    Default: gemini-2.5-flash
+    Description: Gemini model ID used when GEMINI_API_KEY is configured.
 
 Conditions:
   HasCustomFfmpegLayer: !Not [!Equals [!Ref FfmpegLayerArn, '']]
@@ -347,6 +356,19 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
+              - Sid: ListBucketPrefixesForCacheChecks
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt VideoBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix:
+                      - 'uploads/*'
+                      - 'audio/*'
+                      - 'transcriptions/*'
+                      - 'frames/*'
+                      - 'visual-analysis/*'
+                      - 'recipes/*'
               - Sid: ReadSourceMediaAndTranscripts
                 Effect: Allow
                 Action: s3:GetObject
@@ -681,6 +703,8 @@ Resources:
           TABLE_NAME: !Ref AndaazSeTable
           FFMPEG_BIN: /opt/bin/ffmpeg
           BEDROCK_VISION_MODEL_ID: !Ref BedrockVisionModelId
+          GEMINI_API_KEY: !Ref GeminiApiKey
+          GEMINI_MODEL_ID: !Ref GeminiModelId
 
   RecipeAgentFunction:
     Type: AWS::Serverless::Function
@@ -697,6 +721,8 @@ Resources:
           UPLOADS_BUCKET: !Ref VideoBucket
           TABLE_NAME: !Ref AndaazSeTable
           BEDROCK_AGENT_MODEL_ID: !Ref BedrockAgentModelId
+          GEMINI_API_KEY: !Ref GeminiApiKey
+          GEMINI_MODEL_ID: !Ref GeminiModelId
 
   RecipeProcessingStateMachineRole:
     Type: AWS::IAM::Role
@@ -753,7 +779,14 @@ Resources:
                       FunctionName: ${MediaAudioArn}
                       Payload.$: $
                     OutputPath: $.Payload
-                    Next: WaitForTranscribe
+                    Next: IsTranscribeSkipped
+                  IsTranscribeSkipped:
+                    Type: Choice
+                    Choices:
+                      - Variable: $.status
+                        StringEquals: SKIPPED_SCP
+                        Next: TranscribeReady
+                    Default: WaitForTranscribe
                   WaitForTranscribe:
                     Type: Wait
                     Seconds: 15
@@ -824,7 +857,7 @@ Resources:
                   S.$: States.Format('RECIPE#{}', $.recipeId)
                 SK:
                   S: JOB#J001
-              UpdateExpression: SET #status = :status, updatedAt = :updatedAt
+              UpdateExpression: 'SET #status = :status, updatedAt = :updatedAt'
               ExpressionAttributeNames:
                 "#status": status
               ExpressionAttributeValues:
@@ -843,7 +876,7 @@ Resources:
                   S.$: States.Format('RECIPE#{}', $.recipeId)
                 SK:
                   S: JOB#J001
-              UpdateExpression: SET #status = :status, #error = :error, updatedAt = :updatedAt
+              UpdateExpression: 'SET #status = :status, #error = :error, updatedAt = :updatedAt'
               ExpressionAttributeNames:
                 "#status": status
                 "#error": error

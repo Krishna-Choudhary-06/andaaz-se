@@ -9,6 +9,7 @@ import wave
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from botocore.exceptions import ClientError
 import pytest
 
 MEDIA_WORKER_ROOT = Path(__file__).resolve().parents[1]
@@ -288,3 +289,45 @@ def test_record_transcript_reference_writes_ddb_item() -> None:
     assert item["s3Key"] == "transcriptions/R001.json"
     assert item["language"] == "hi-IN"
     assert item["status"] == "IN_PROGRESS"
+
+
+def test_handlers_fallback_on_transcribe_access_denied(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src import handlers
+
+    mock_s3 = MagicMock()
+    monkeypatch.setattr(handlers, "extract_audio_from_s3", lambda _b, _k, r: f"audio/{r}.wav")
+    monkeypatch.setattr(
+        handlers,
+        "start_transcription_job",
+        MagicMock(
+            side_effect=ClientError(
+                {"Error": {"Code": "AccessDeniedException", "Message": "SCP deny"}},
+                "StartTranscriptionJob",
+            )
+        ),
+    )
+    mock_record = MagicMock()
+    monkeypatch.setattr(handlers, "record_transcript_reference", mock_record)
+    monkeypatch.setattr(handlers.boto3, "client", lambda _svc: mock_s3)
+
+    audio_out = handlers.audio_handler(
+        {
+            "bucket": "andaaz-se-uploads-123456789012",
+            "tableName": "AndaazSeTable",
+            "recipeId": "R001",
+            "objectKey": "uploads/U001/R001.mp4",
+        },
+        None,
+    )
+    assert audio_out["status"] == "SKIPPED_SCP"
+    assert audio_out["jobName"] is None
+    mock_s3.put_object.assert_called_once()
+    assert mock_s3.put_object.call_args.kwargs["Key"] == "transcriptions/R001.json"
+
+    mock_get_status = MagicMock()
+    monkeypatch.setattr(handlers, "get_transcription_job_status", mock_get_status)
+    poll_out = handlers.check_transcribe_handler(audio_out, None)
+    assert poll_out["status"] == "COMPLETED"
+    mock_get_status.assert_not_called()

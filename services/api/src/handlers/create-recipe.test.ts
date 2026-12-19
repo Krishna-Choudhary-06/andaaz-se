@@ -85,6 +85,8 @@ describe("create-recipe handler", () => {
     );
 
     expect(sfnSend).toHaveBeenCalledTimes(1);
+    expect(docSend).toHaveBeenCalledTimes(2);
+    expect(docSend.mock.calls[1][0]).toBeInstanceOf(UpdateCommand);
     const cmd = sfnSend.mock.calls[0][0];
     expect(cmd).toBeInstanceOf(StartExecutionCommand);
     expect(cmd.input.stateMachineArn).toBe(process.env.STATE_MACHINE_ARN);

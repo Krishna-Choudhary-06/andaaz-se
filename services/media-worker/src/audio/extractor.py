@@ -11,8 +11,8 @@ from typing import Any
 import boto3
 
 from ..common import (
+    resolve_ffmpeg_bin,
     resolve_within_allowed_dir,
-    validate_ffmpeg_bin,
     validate_recipe_id,
     validate_s3_key,
 )
@@ -31,7 +31,7 @@ def extract_audio_local(
     video_path: str | Path,
     output_wav_path: str | Path,
     *,
-    ffmpeg_bin: str = "ffmpeg",
+    ffmpeg_bin: str | None = None,
     allowed_dir: str | Path | None = None,
 ) -> Path:
     """Extract 16kHz mono WAV audio (-vn -ac 1 -ar 16000) from a local video file."""
@@ -44,7 +44,7 @@ def extract_audio_local(
     destination = resolve_within_allowed_dir(
         output_wav_path, allowed_dir, "output_wav_path"
     )
-    safe_ffmpeg = validate_ffmpeg_bin(ffmpeg_bin)
+    safe_ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
 
     destination.parent.mkdir(parents=True, exist_ok=True)
 
@@ -84,7 +84,7 @@ def extract_audio_from_s3(
     recipe_id: str,
     *,
     s3_client: Any | None = None,
-    ffmpeg_bin: str = "ffmpeg",
+    ffmpeg_bin: str | None = None,
 ) -> str:
     """Download a video from S3, extract 16kHz mono WAV audio, and upload it to audio/{recipe_id}.wav."""
     validate_s3_key(video_key, "video_key")

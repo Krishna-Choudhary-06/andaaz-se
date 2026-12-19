@@ -15,7 +15,7 @@ from ..common import validate_recipe_id
 from .extractor import ExtractedFrame
 
 DEFAULT_BATCH_SIZE = 5
-DEFAULT_BEDROCK_MODEL_ID = "us.amazon.nova-lite-v1:0"
+DEFAULT_BEDROCK_MODEL_ID = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
 
 
 class VisionProvider(Protocol):

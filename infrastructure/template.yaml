@@ -23,6 +23,23 @@ Parameters:
     Default: AndaazSeTable
     AllowedPattern: '^[A-Za-z0-9_.-]{3,255}$'
     ConstraintDescription: Use a valid DynamoDB table name.
+  BedrockVisionModelId:
+    Type: String
+    Default: global.anthropic.claude-haiku-4-5-20251001-v1:0
+    AllowedPattern: '^[A-Za-z0-9.:_-]{3,128}$'
+    ConstraintDescription: Provide a valid Bedrock model ID or inference profile ID for frame vision analysis.
+  BedrockAgentModelId:
+    Type: String
+    Default: global.anthropic.claude-haiku-4-5-20251001-v1:0
+    AllowedPattern: '^[A-Za-z0-9.:_-]{3,128}$'
+    ConstraintDescription: Provide a valid Bedrock model ID or inference profile ID for the Strands agent.
+  FfmpegLayerArn:
+    Type: String
+    Default: ''
+    Description: Optional existing FFmpeg Lambda Layer ARN; leave empty to package layers/ffmpeg.
+
+Conditions:
+  HasCustomFfmpegLayer: !Not [!Equals [!Ref FfmpegLayerArn, '']]
 
 Globals:
   Function:
@@ -300,8 +317,14 @@ Resources:
                 Resource: !GetAtt CreateRecipeLogGroup.Arn
               - Sid: WriteRecipeTransaction
                 Effect: Allow
-                Action: dynamodb:PutItem
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
                 Resource: !GetAtt AndaazSeTable.Arn
+              - Sid: StartRecipePipeline
+                Effect: Allow
+                Action: states:StartExecution
+                Resource: !Sub 'arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${AWS::StackName}-recipe-pipeline'
 
   MediaWorkerRole:
     Type: AWS::IAM::Role
@@ -353,8 +376,10 @@ Resources:
                 Effect: Allow
                 Action: bedrock:InvokeModel
                 Resource:
-                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0'
-                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/us.amazon.nova-lite-v1:0'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockVisionModelId}'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockAgentModelId}'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.claude-*'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:*::foundation-model/amazon.nova-*'
               - Sid: WriteTranscriptReference
                 Effect: Allow
                 Action:
@@ -510,6 +535,8 @@ Resources:
       Environment:
         Variables:
           TABLE_NAME: !Ref AndaazSeTable
+          UPLOADS_BUCKET: !Ref VideoBucket
+          STATE_MACHINE_ARN: !Sub 'arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${AWS::StackName}-recipe-pipeline'
       Events:
         CreateRecipe:
           Type: HttpApi
@@ -593,6 +620,17 @@ Resources:
             Path: /recipes/{id}/review
             Method: POST
 
+  FfmpegLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub '${AWS::StackName}-ffmpeg'
+      Description: Static Linux x86_64 FFmpeg binary for audio and frame extraction.
+      ContentUri: ../layers/ffmpeg/
+      CompatibleRuntimes:
+        - python3.11
+      CompatibleArchitectures:
+        - x86_64
+
   MediaAudioFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -603,10 +641,13 @@ Resources:
       Role: !GetAtt MediaWorkerRole.Arn
       Timeout: 120
       MemorySize: 1024
+      Layers:
+        - !If [HasCustomFfmpegLayer, !Ref FfmpegLayerArn, !Ref FfmpegLayer]
       Environment:
         Variables:
           UPLOADS_BUCKET: !Ref VideoBucket
           TABLE_NAME: !Ref AndaazSeTable
+          FFMPEG_BIN: /opt/bin/ffmpeg
 
   MediaTranscribeStatusFunction:
     Type: AWS::Serverless::Function
@@ -632,10 +673,14 @@ Resources:
       Role: !GetAtt MediaWorkerRole.Arn
       Timeout: 180
       MemorySize: 1024
+      Layers:
+        - !If [HasCustomFfmpegLayer, !Ref FfmpegLayerArn, !Ref FfmpegLayer]
       Environment:
         Variables:
           UPLOADS_BUCKET: !Ref VideoBucket
           TABLE_NAME: !Ref AndaazSeTable
+          FFMPEG_BIN: /opt/bin/ffmpeg
+          BEDROCK_VISION_MODEL_ID: !Ref BedrockVisionModelId
 
   RecipeAgentFunction:
     Type: AWS::Serverless::Function
@@ -651,6 +696,7 @@ Resources:
         Variables:
           UPLOADS_BUCKET: !Ref VideoBucket
           TABLE_NAME: !Ref AndaazSeTable
+          BEDROCK_AGENT_MODEL_ID: !Ref BedrockAgentModelId
 
   RecipeProcessingStateMachineRole:
     Type: AWS::IAM::Role

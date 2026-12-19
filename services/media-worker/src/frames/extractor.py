@@ -11,8 +11,8 @@ from typing import Any
 import boto3
 
 from ..common import (
+    resolve_ffmpeg_bin,
     resolve_within_allowed_dir,
-    validate_ffmpeg_bin,
     validate_recipe_id,
     validate_s3_key,
 )
@@ -54,7 +54,7 @@ def extract_frames_local(
     output_dir: str | Path | None = None,
     *,
     interval_seconds: int = DEFAULT_FRAME_INTERVAL_SECONDS,
-    ffmpeg_bin: str = "ffmpeg",
+    ffmpeg_bin: str | None = None,
     allowed_dir: str | Path | None = None,
 ) -> list[ExtractedFrame]:
     """Extract 1 JPEG frame every ``interval_seconds`` using FFmpeg ``fps=1/{interval}``."""
@@ -73,7 +73,7 @@ def extract_frames_local(
         else Path(tempfile.mkdtemp(prefix="andaaz-se-frames-"))
     )
     target_dir = resolve_within_allowed_dir(target_dir_raw, allowed_dir, "output_dir")
-    safe_ffmpeg = validate_ffmpeg_bin(ffmpeg_bin)
+    safe_ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
     target_dir.mkdir(parents=True, exist_ok=True)
 
     temp_pattern = target_dir / "raw_%06d.jpg"
@@ -132,7 +132,7 @@ def extract_frames_from_s3(
     *,
     interval_seconds: int = DEFAULT_FRAME_INTERVAL_SECONDS,
     s3_client: Any | None = None,
-    ffmpeg_bin: str = "ffmpeg",
+    ffmpeg_bin: str | None = None,
 ) -> list[dict[str, Any]]:
     """Download a video from S3, extract frames, and upload to frames/{recipe_id}/{seconds:06d}.jpg."""
     validate_s3_key(video_key, "video_key")

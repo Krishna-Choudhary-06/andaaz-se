@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -43,6 +44,12 @@ def validate_ffmpeg_bin(ffmpeg_bin: str) -> str:
     if any(ch in cleaned for ch in _SHELL_METACHARS):
         raise ValueError("Invalid characters in ffmpeg executable path.")
     return cleaned
+
+
+def resolve_ffmpeg_bin(ffmpeg_bin: str | None = None) -> str:
+    """Resolve the ffmpeg executable from argument, FFMPEG_BIN env var, or 'ffmpeg'."""
+    candidate = ffmpeg_bin if ffmpeg_bin is not None else os.getenv("FFMPEG_BIN", "ffmpeg")
+    return validate_ffmpeg_bin(candidate)
 
 
 def resolve_within_allowed_dir(

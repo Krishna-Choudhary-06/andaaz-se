@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/handlers/upload-url.ts src/handlers/create-recipe.ts --bundle --platform=node --target=node22 --format=esm --outdir=dist",
+    "build": "esbuild src/handlers/upload-url.ts src/handlers/create-recipe.ts src/handlers/get-recipe-status.ts src/handlers/get-recipe.ts src/handlers/review-recipe.ts --bundle --platform=node --target=node22 --format=esm --outdir=dist",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

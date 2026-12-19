@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   isCreateRecipeRequest,
+  isReviewRecipeRequest,
   isUploadUrlRequest,
   objectKeyForRecipe,
   parseJsonBody,
@@ -38,5 +39,27 @@ describe("recipe request validation", () => {
       false,
     );
     expect(isCreateRecipeRequest({ ...request, title: " " })).toBe(false);
+  });
+
+  it("validates human review payloads", () => {
+    const validReview = {
+      title: "Gajar Halwa",
+      ingredients: [{ name: "carrots", quantity: "500g", confidence: "high" }],
+      steps: [
+        {
+          step: 1,
+          instruction: "Cook carrots in ghee.",
+          timestamp: "00:05",
+          visual_cue: "carrots softening",
+          confidence: "medium",
+        },
+      ],
+      uncertain_details: [],
+      approved: true,
+    };
+
+    expect(isReviewRecipeRequest(validReview)).toBe(true);
+    expect(isReviewRecipeRequest({ ...validReview, ingredients: [] })).toBe(false);
+    expect(isReviewRecipeRequest({ ...validReview, approved: "yes" })).toBe(false);
   });
 });

@@ -10,9 +10,17 @@ export default function HomePage() {
           Start with a cooking video. We’ll turn it into a recipe you can come
           back to.
         </p>
-        <Link className="button button-link" href="/upload">
-          Upload a video
-        </Link>
+        <div className="toolbar">
+          <Link className="button button-link" href="/upload">
+            Upload a video
+          </Link>
+          <Link className="secondary-button" href="/jobs">
+            View jobs
+          </Link>
+          <Link className="secondary-button" href="/recipes/R001">
+            Sample recipe (R001)
+          </Link>
+        </div>
       </section>
     </main>
   );

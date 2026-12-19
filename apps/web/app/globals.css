@@ -173,3 +173,277 @@ h1 {
   font-size: 0.84rem;
   line-height: 1.55;
 }
+
+.shell-wide {
+  align-items: start;
+}
+
+.page-card {
+  width: min(100%, 980px);
+  padding: clamp(24px, 4vw, 44px);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 24px 80px rgba(72, 48, 30, 0.08);
+}
+
+.page-card h1 {
+  max-width: none;
+  font-size: clamp(2rem, 5vw, 3rem);
+}
+
+.nav-row,
+.pill-row,
+.toolbar,
+.job-header,
+.step-header,
+.step-meta,
+.ingredient-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.nav-row,
+.job-header,
+.step-header,
+.ingredient-row {
+  justify-content: space-between;
+}
+
+.toolbar {
+  margin: 18px 0 24px;
+}
+
+.secondary-button,
+.secondary-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.secondary-button:hover,
+.secondary-link:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.banner-note {
+  padding: 12px 16px;
+  border: 1px solid #ead4b4;
+  border-radius: 10px;
+  background: #fdf4e7;
+  color: #6d4716;
+  font-size: 0.92rem;
+}
+
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 18px 0;
+}
+
+.inline-form input,
+.inline-input,
+.step-textarea {
+  flex: 1 1 240px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.job-list {
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.job-item,
+.panel,
+.step-card {
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.job-item h2,
+.panel h2 {
+  margin: 0 0 6px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.3rem;
+}
+
+.job-meta,
+.quantity-text,
+.visual-cue,
+.selected-time {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.pipeline-track {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.stage {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f3ede5;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.stage-active {
+  background: #f6e1d9;
+  color: var(--accent-dark);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #efe7dc;
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.badge-completed,
+.badge-conf-high {
+  background: #dff1e4;
+  color: #265b36;
+}
+
+.badge-processing,
+.badge-conf-medium {
+  background: #faecd8;
+  color: #7c4d12;
+}
+
+.badge-failed,
+.badge-conf-low {
+  background: #fbe1df;
+  color: #93271f;
+}
+
+.badge-uploaded {
+  background: #e5ecf6;
+  color: #224675;
+}
+
+.error-text {
+  color: #93271f;
+  font-size: 0.9rem;
+}
+
+.uncertain-callout {
+  margin: 20px 0;
+  padding: 18px 20px;
+  border: 1px solid #eab78f;
+  border-left: 5px solid var(--accent);
+  border-radius: 12px;
+  background: #fff4ea;
+}
+
+.uncertain-callout h2 {
+  margin: 0 0 6px;
+  font-size: 1.08rem;
+  color: var(--accent-dark);
+}
+
+.uncertain-callout p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.uncertain-callout ul {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
+
+.recipe-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.ingredient-list,
+.transcript-list,
+.step-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.ingredient-row {
+  padding-bottom: 8px;
+  border-bottom: 1px solid #f1eae1;
+}
+
+.ingredient-row strong {
+  display: block;
+}
+
+.transcript-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.transcript-row-active,
+.step-card-active {
+  border-color: var(--accent);
+  background: #fff7f2;
+}
+
+.timestamp-chip {
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--accent-dark);
+  cursor: pointer;
+  font-family: monospace;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.step-num {
+  font-weight: 700;
+}
+
+.step-instruction {
+  margin: 10px 0 6px;
+  line-height: 1.55;
+}

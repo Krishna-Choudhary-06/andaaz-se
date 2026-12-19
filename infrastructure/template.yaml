@@ -211,6 +211,7 @@ Resources:
         AllowOrigins:
           - !Ref WebOrigin
         AllowMethods:
+          - GET
           - POST
         AllowHeaders:
           - content-type
@@ -349,6 +350,87 @@ Resources:
                   - dynamodb:UpdateItem
                   - dynamodb:BatchWriteItem
                 Resource: !GetAtt AndaazSeTable.Arn
+              - Sid: WriteWorkerLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-*:*'
+
+  ReadRecipeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-read-recipe'
+      RetentionInDays: 14
+
+  GetRecipeStatusLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-get-recipe-status'
+      RetentionInDays: 14
+
+  ReviewRecipeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-review-recipe'
+      RetentionInDays: 14
+
+  ReadRecipeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReadRecipePermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: WriteFunctionLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !GetAtt ReadRecipeLogGroup.Arn
+                  - !GetAtt GetRecipeStatusLogGroup.Arn
+              - Sid: ReadRecipeItems
+                Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt AndaazSeTable.Arn
+
+  ReviewRecipeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReviewRecipePermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: WriteFunctionLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt ReviewRecipeLogGroup.Arn
+              - Sid: WriteReviewTransaction
+                Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt AndaazSeTable.Arn
 
   UploadUrlFunction:
     Type: AWS::Serverless::Function
@@ -400,7 +482,306 @@ Resources:
             Path: /recipes
             Method: POST
 
+  GetRecipeStatusFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/get-recipe-status.ts
+        Minify: true
+        Target: node22
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-get-recipe-status'
+      CodeUri: ../services/api/
+      Handler: get-recipe-status.handler
+      Role: !GetAtt ReadRecipeRole.Arn
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref AndaazSeTable
+      Events:
+        GetRecipeStatus:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AndaazSeApi
+            Path: /recipes/{id}/status
+            Method: GET
+
+  GetRecipeFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/get-recipe.ts
+        Minify: true
+        Target: node22
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-read-recipe'
+      CodeUri: ../services/api/
+      Handler: get-recipe.handler
+      Role: !GetAtt ReadRecipeRole.Arn
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref AndaazSeTable
+      Events:
+        GetRecipe:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AndaazSeApi
+            Path: /recipes/{id}
+            Method: GET
+
+  ReviewRecipeFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/review-recipe.ts
+        Minify: true
+        Target: node22
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-review-recipe'
+      CodeUri: ../services/api/
+      Handler: review-recipe.handler
+      Role: !GetAtt ReviewRecipeRole.Arn
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref AndaazSeTable
+      Events:
+        ReviewRecipe:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AndaazSeApi
+            Path: /recipes/{id}/review
+            Method: POST
+
+  MediaAudioFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-media-audio'
+      Runtime: python3.11
+      CodeUri: ../services/media-worker/
+      Handler: src.handlers.audio_handler
+      Role: !GetAtt MediaWorkerRole.Arn
+      Timeout: 120
+      MemorySize: 1024
+      Environment:
+        Variables:
+          UPLOADS_BUCKET: !Ref VideoBucket
+          TABLE_NAME: !Ref AndaazSeTable
+
+  MediaTranscribeStatusFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-media-transcribe-status'
+      Runtime: python3.11
+      CodeUri: ../services/media-worker/
+      Handler: src.handlers.check_transcribe_handler
+      Role: !GetAtt MediaWorkerRole.Arn
+      Timeout: 30
+      Environment:
+        Variables:
+          UPLOADS_BUCKET: !Ref VideoBucket
+          TABLE_NAME: !Ref AndaazSeTable
+
+  MediaFramesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-media-frames'
+      Runtime: python3.11
+      CodeUri: ../services/media-worker/
+      Handler: src.handlers.frames_handler
+      Role: !GetAtt MediaWorkerRole.Arn
+      Timeout: 180
+      MemorySize: 1024
+      Environment:
+        Variables:
+          UPLOADS_BUCKET: !Ref VideoBucket
+          TABLE_NAME: !Ref AndaazSeTable
+
+  RecipeAgentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-recipe-agent'
+      Runtime: python3.11
+      CodeUri: ../services/agent/
+      Handler: src.handler.recipe_agent_handler
+      Role: !GetAtt MediaWorkerRole.Arn
+      Timeout: 120
+      MemorySize: 512
+      Environment:
+        Variables:
+          UPLOADS_BUCKET: !Ref VideoBucket
+          TABLE_NAME: !Ref AndaazSeTable
+
+  RecipeProcessingStateMachineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: states.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: RecipePipelinePermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: InvokePipelineLambdas
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource:
+                  - !GetAtt MediaAudioFunction.Arn
+                  - !GetAtt MediaTranscribeStatusFunction.Arn
+                  - !GetAtt MediaFramesFunction.Arn
+                  - !GetAtt RecipeAgentFunction.Arn
+              - Sid: UpdateJobStatus
+                Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource: !GetAtt AndaazSeTable.Arn
+
+  RecipeProcessingStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: !Sub '${AWS::StackName}-recipe-pipeline'
+      Role: !GetAtt RecipeProcessingStateMachineRole.Arn
+      DefinitionSubstitutions:
+        MediaAudioArn: !GetAtt MediaAudioFunction.Arn
+        MediaTranscribeStatusArn: !GetAtt MediaTranscribeStatusFunction.Arn
+        MediaFramesArn: !GetAtt MediaFramesFunction.Arn
+        RecipeAgentArn: !GetAtt RecipeAgentFunction.Arn
+        TableName: !Ref AndaazSeTable
+      Definition:
+        Comment: Orchestrates parallel audio+Transcribe and frames+vision extraction, then Strands Recipe Agent.
+        StartAt: ExtractMediaAndAnalyze
+        States:
+          ExtractMediaAndAnalyze:
+            Type: Parallel
+            Branches:
+              - StartAt: ExtractAudioAndStartTranscribe
+                States:
+                  ExtractAudioAndStartTranscribe:
+                    Type: Task
+                    Resource: arn:aws:states:::lambda:invoke
+                    Parameters:
+                      FunctionName: ${MediaAudioArn}
+                      Payload.$: $
+                    OutputPath: $.Payload
+                    Next: WaitForTranscribe
+                  WaitForTranscribe:
+                    Type: Wait
+                    Seconds: 15
+                    Next: CheckTranscribeStatus
+                  CheckTranscribeStatus:
+                    Type: Task
+                    Resource: arn:aws:states:::lambda:invoke
+                    Parameters:
+                      FunctionName: ${MediaTranscribeStatusArn}
+                      Payload.$: $
+                    OutputPath: $.Payload
+                    Next: IsTranscribeComplete
+                  IsTranscribeComplete:
+                    Type: Choice
+                    Choices:
+                      - Variable: $.status
+                        StringEquals: COMPLETED
+                        Next: TranscribeReady
+                      - Variable: $.status
+                        StringEquals: FAILED
+                        Next: TranscribeFailed
+                    Default: WaitForTranscribe
+                  TranscribeReady:
+                    Type: Pass
+                    End: true
+                  TranscribeFailed:
+                    Type: Fail
+                    Error: TranscribeJobFailed
+                    Cause: Amazon Transcribe job failed.
+              - StartAt: ExtractAndAnalyzeFrames
+                States:
+                  ExtractAndAnalyzeFrames:
+                    Type: Task
+                    Resource: arn:aws:states:::lambda:invoke
+                    Parameters:
+                      FunctionName: ${MediaFramesArn}
+                      Payload.$: $
+                    OutputPath: $.Payload
+                    End: true
+            ResultPath: $.mediaResults
+            Catch:
+              - ErrorEquals:
+                  - States.ALL
+                ResultPath: $.errorInfo
+                Next: MarkJobFailed
+            Next: RunRecipeAgent
+          RunRecipeAgent:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: ${RecipeAgentArn}
+              Payload:
+                recipeId.$: $.recipeId
+            ResultPath: $.agentResult
+            Catch:
+              - ErrorEquals:
+                  - States.ALL
+                ResultPath: $.errorInfo
+                Next: MarkJobFailed
+            Next: MarkJobCompleted
+          MarkJobCompleted:
+            Type: Task
+            Resource: arn:aws:states:::dynamodb:updateItem
+            Parameters:
+              TableName: ${TableName}
+              Key:
+                PK:
+                  S.$: States.Format('RECIPE#{}', $.recipeId)
+                SK:
+                  S: JOB#J001
+              UpdateExpression: SET #status = :status, updatedAt = :updatedAt
+              ExpressionAttributeNames:
+                "#status": status
+              ExpressionAttributeValues:
+                ":status":
+                  S: COMPLETED
+                ":updatedAt":
+                  S.$: $$.State.EnteredTime
+            End: true
+          MarkJobFailed:
+            Type: Task
+            Resource: arn:aws:states:::dynamodb:updateItem
+            Parameters:
+              TableName: ${TableName}
+              Key:
+                PK:
+                  S.$: States.Format('RECIPE#{}', $.recipeId)
+                SK:
+                  S: JOB#J001
+              UpdateExpression: SET #status = :status, #error = :error, updatedAt = :updatedAt
+              ExpressionAttributeNames:
+                "#status": status
+                "#error": error
+              ExpressionAttributeValues:
+                ":status":
+                  S: FAILED
+                ":error":
+                  S.$: $.errorInfo.Cause
+                ":updatedAt":
+                  S.$: $$.State.EnteredTime
+            Next: PipelineFailed
+          PipelineFailed:
+            Type: Fail
+            Error: RecipePipelineFailed
+            Cause: One or more stages of the recipe pipeline failed.
+
 Outputs:
+  StateMachineArn:
+    Description: Step Functions state machine ARN orchestrating the async recipe pipeline.
+    Value: !Ref RecipeProcessingStateMachine
   ApiBaseUrl:
     Description: Base URL for the upload API; set this as NEXT_PUBLIC_API_BASE_URL in the web app.
     Value: !Sub 'https://${AndaazSeApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'

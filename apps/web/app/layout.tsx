@@ -3,15 +3,12 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Andaaz Se",
-  description: "Turn cooking videos into recipes.",
+  title: "Andaaz Se — Recipe Studio",
+  description:
+    "Turn Dadi's kitchen commentary into a structured, zero-hallucination recipe.",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: ReactNode;
-}>) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>{children}</body>

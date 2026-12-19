@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import TopNav from "../../components/TopNav";
 
 interface UploadUrlResponse {
   uploadUrl: string;
@@ -41,21 +42,65 @@ async function readSuccessfulResponse(response: Response): Promise<unknown> {
   return body;
 }
 
+function uploadToS3WithProgress(
+  uploadUrl: string,
+  file: File,
+  onProgress: (pct: number) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", uploadUrl);
+    xhr.setRequestHeader("content-type", "video/mp4");
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress(100);
+        resolve();
+      } else {
+        reject(new Error(`S3 upload failed with status ${xhr.status}.`));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error("Network error while uploading to S3."));
+    xhr.send(file);
+  });
+}
+
 export default function UploadPage() {
   const [userId, setUserId] = useState("U001");
   const [title, setTitle] = useState("");
+  const [language, setLanguage] = useState<"hi-IN" | "hinglish" | "auto">("hinglish");
   const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [progress, setProgress] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
   const [status, setStatus] = useState("");
+  const [statusState, setStatusState] = useState<"info" | "error" | "success">("info");
+  const [uploadedRecipeId, setUploadedRecipeId] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const [statusState, setStatusState] = useState<"info" | "error" | "success">(
-    "info",
-  );
+
+  useEffect(() => {
+    if (!file) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setStatus("");
     setStatusState("info");
+    setUploadedRecipeId(null);
+    setProgress(0);
 
     if (!file) {
       setStatus("Choose an MP4 video before continuing.");
@@ -68,9 +113,9 @@ export default function UploadPage() {
       return;
     }
 
-    const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "");
-    if (!apiBaseUrl) {
-      setStatus("Set NEXT_PUBLIC_API_BASE_URL in apps/web/.env.local first.");
+    const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, "");
+    if (!apiBaseUrl || apiBaseUrl.includes("replace-me")) {
+      setStatus("Set NEXT_PUBLIC_API_BASE_URL in apps/web/.env.local to upload to AWS S3.");
       setStatusState("error");
       return;
     }
@@ -90,14 +135,7 @@ export default function UploadPage() {
         throw new Error("The API returned an invalid upload URL response.");
       }
 
-      const s3Response = await fetch(uploadPayload.uploadUrl, {
-        method: "PUT",
-        headers: { "content-type": "video/mp4" },
-        body: file,
-      });
-      if (!s3Response.ok) {
-        throw new Error(`S3 upload failed with status ${s3Response.status}.`);
-      }
+      await uploadToS3WithProgress(uploadPayload.uploadUrl, file, setProgress);
       videoUploaded = true;
 
       const recipeResponse = await fetch(`${apiBaseUrl}/recipes`, {
@@ -115,7 +153,8 @@ export default function UploadPage() {
         throw new Error("The API returned an invalid recipe response.");
       }
 
-      setStatus(`Video uploaded. Recipe ${recipePayload.recipeId} is ready for processing.`);
+      setUploadedRecipeId(recipePayload.recipeId);
+      setStatus(`Video uploaded directly to S3. Recipe ${recipePayload.recipeId} is registered.`);
       setStatusState("success");
       setFile(null);
       setTitle("");
@@ -135,67 +174,153 @@ export default function UploadPage() {
   }
 
   return (
-    <main className="shell">
-      <section className="upload-card">
-        <Link className="back-link" href="/">
-          &larr; Andaaz Se
-        </Link>
-        <p className="eyebrow">YOUR KITCHEN, YOUR STORY</p>
-        <h1>Upload a cooking video</h1>
-        <p className="intro">
-          Add an MP4 and we’ll save it privately so it can become a recipe.
-        </p>
+    <>
+      <TopNav />
+      <main className="container">
+        <section className="hero-center">
+          <span className="eyebrow-badge">Direct-to-S3 Presigned Upload</span>
+          <h1 className="hero-title">Upload a cooking video</h1>
+          <p className="hero-sub">
+            Your browser uploads <span className="mono">.mp4</span> directly to private S3—never
+            through Lambda—and registers a processing job in DynamoDB.
+          </p>
+        </section>
 
-        <form onSubmit={handleSubmit} ref={formRef}>
-          <label className="field">
-            Recipe title
-            <input
-              autoComplete="off"
-              maxLength={120}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder="e.g. Sunday aloo paratha"
-              required
-              value={title}
-            />
-          </label>
+        <form className="glass-card dropzone-card" onSubmit={handleSubmit} ref={formRef}>
+          <div className="dropzone-grid">
+            <div className="video-preview-box">
+              {previewUrl ? (
+                <video controls src={previewUrl} />
+              ) : (
+                <>
+                  <span className="badge badge-uploaded">MP4 Ready</span>
+                  <p style={{ margin: 0, color: "var(--on-surface-variant)", fontSize: "0.9rem" }}>
+                    Select a cooking reel, WhatsApp clip, or kitchen video
+                  </p>
+                </>
+              )}
+              {file ? (
+                <span className="mono" style={{ fontSize: "0.78rem", color: "var(--on-surface-variant)" }}>
+                  {file.name} &middot; {(file.size / (1024 * 1024)).toFixed(1)} MB
+                </span>
+              ) : null}
+            </div>
 
-          <label className="field">
-            Demo user ID
-            <input
-              autoComplete="off"
-              maxLength={64}
-              onChange={(event) => setUserId(event.target.value)}
-              pattern="[A-Za-z0-9_-]+"
-              required
-              value={userId}
-            />
-            <small>Authentication is not configured yet; this ID is for the demo only.</small>
-          </label>
+            <div style={{ display: "grid", gap: "14px" }}>
+              <label className="field-label">
+                Recipe title
+                <input
+                  autoComplete="off"
+                  className="input"
+                  maxLength={120}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder="e.g. Dadi's Winter Gajar ka Halwa"
+                  required
+                  value={title}
+                />
+              </label>
 
-          <label className="field">
-            Video file
-            <input
-              accept="video/mp4,.mp4"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              required
-              type="file"
-            />
-            <small>MP4 only. Your browser uploads directly to private S3.</small>
-          </label>
+              <div className="form-grid">
+                <label className="field-label">
+                  Demo user ID
+                  <input
+                    autoComplete="off"
+                    className="input"
+                    maxLength={64}
+                    onChange={(event) => setUserId(event.target.value)}
+                    pattern="[A-Za-z0-9_-]+"
+                    required
+                    value={userId}
+                  />
+                </label>
 
-          <button className="button" disabled={isUploading} type="submit">
-            {isUploading ? "Uploading video..." : "Upload video"}
-          </button>
+                <label className="field-label">
+                  Video file (.mp4)
+                  <input
+                    accept="video/mp4,.mp4"
+                    className="input"
+                    onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                    required
+                    type="file"
+                  />
+                </label>
+              </div>
+
+              <div className="s3-progress-box">
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem" }}>
+                  <span>Direct-to-S3 Presigned PUT</span>
+                  <span className="mono" style={{ color: "var(--saffron)" }}>
+                    {progress}%
+                  </span>
+                </div>
+                <div className="progress-track">
+                  <div className="progress-fill" style={{ width: `${progress}%` }} />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={{
+              marginTop: "20px",
+              paddingTop: "16px",
+              borderTop: "1px solid var(--outline-variant)",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              <span style={{ fontSize: "0.82rem", color: "var(--on-surface-variant)", fontWeight: 600 }}>
+                Audio Language
+              </span>
+              <div className="pill-tabs" role="tablist" aria-label="Language selection">
+                {(
+                  [
+                    ["hi-IN", "Hindi (hi-IN)"],
+                    ["hinglish", "Hinglish"],
+                    ["auto", "Auto"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    aria-selected={language === value}
+                    className={language === value ? "pill-tab pill-tab-active" : "pill-tab"}
+                    key={value}
+                    onClick={() => setLanguage(value)}
+                    role="tab"
+                    type="button"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button className="btn btn-primary" disabled={isUploading} type="submit">
+              {isUploading ? "Uploading to S3..." : "Generate Recipe →"}
+            </button>
+          </div>
+
+          {status ? (
+            <p
+              aria-live="polite"
+              className="status-banner"
+              data-state={statusState}
+              role="status"
+              style={{ marginTop: "16px" }}
+            >
+              {status}{" "}
+              {uploadedRecipeId ? (
+                <Link href="/jobs" style={{ textDecoration: "underline", fontWeight: 600 }}>
+                  Track job in Live Jobs &rarr;
+                </Link>
+              ) : null}
+            </p>
+          ) : null}
         </form>
-
-        <p aria-live="polite" className="status" data-state={statusState} role="status">
-          {status}
-        </p>
-        <p className="demo-note">
-          This demo API has no sign-in yet. Do not expose it to public users until an
-          authorizer is added.
-        </p>
-      </section>
-    </main>
+      </main>
+    </>
   );
 }

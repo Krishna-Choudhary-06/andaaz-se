@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import TopNav from "./TopNav";
 import {
   fetchRecipeDetail,
   getApiBaseUrl,
@@ -66,7 +67,7 @@ export default function RecipeReviewClient({ recipeId }: RecipeReviewClientProps
       setSaveMessage(
         approved
           ? `Approved and saved as ${updated.version} (${updated.status}).`
-          : `Saved edits as ${updated.version} (${updated.status}).`,
+          : `Saved draft edits as ${updated.version} (${updated.status}).`,
       );
       setSaveState("success");
     } catch (error) {
@@ -79,248 +80,274 @@ export default function RecipeReviewClient({ recipeId }: RecipeReviewClientProps
 
   if (loadError) {
     return (
-      <main className="shell shell-wide">
-        <section className="page-card">
-          <Link className="back-link" href="/jobs">
-            &larr; Back to jobs
+      <>
+        <TopNav />
+        <main className="container">
+          <Link className="btn btn-secondary btn-sm" href="/jobs" style={{ width: "fit-content" }}>
+            &larr; Back to Live Jobs
           </Link>
-          <p className="status" data-state="error" role="status">
+          <p className="status-banner" data-state="error" role="status">
             {loadError}
           </p>
-        </section>
-      </main>
+        </main>
+      </>
     );
   }
 
   if (!detail || !draft) {
     return (
-      <main className="shell shell-wide">
-        <section className="page-card">
-          <p className="intro">Loading recipe {recipeId}...</p>
-        </section>
-      </main>
+      <>
+        <TopNav />
+        <main className="container">
+          <div className="glass-card">
+            <p className="hero-sub">Loading Recipe Studio for {recipeId}...</p>
+          </div>
+        </main>
+      </>
     );
   }
 
   const isMockMode = !getApiBaseUrl();
 
   return (
-    <main className="shell shell-wide">
-      <section className="page-card">
-        <div className="nav-row">
-          <Link className="back-link" href="/jobs">
-            &larr; All jobs
-          </Link>
-          <div className="pill-row">
-            <span className="badge">{detail.version}</span>
-            <span className={`badge badge-${detail.approved ? "completed" : "processing"}`}>
-              {detail.approved ? "APPROVED" : detail.status}
-            </span>
+    <>
+      <TopNav />
+      <main className="container">
+        <section className="glass-card" style={{ display: "grid", gap: "20px" }}>
+          <div className="section-header">
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              <Link className="btn btn-secondary btn-sm" href="/jobs">
+                &larr; Live Jobs
+              </Link>
+              <span className="badge">{detail.version}</span>
+              <span className={`badge badge-${detail.approved ? "approved" : "processing"}`}>
+                {detail.approved ? "APPROVED" : detail.status}
+              </span>
+            </div>
+
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => setIsEditing((prev) => !prev)}
+                type="button"
+              >
+                {isEditing ? "Cancel Edit" : "Edit Recipe"}
+              </button>
+              {isEditing ? (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  disabled={isSaving}
+                  onClick={() => handleSave(false)}
+                  type="button"
+                >
+                  Save Draft (V02)
+                </button>
+              ) : null}
+              <button
+                className="btn btn-emerald btn-sm"
+                disabled={isSaving}
+                onClick={() => handleSave(true)}
+                type="button"
+              >
+                {isSaving ? "Saving..." : "Approve & Save (V02)"}
+              </button>
+            </div>
           </div>
-        </div>
 
-        {isMockMode ? (
-          <p className="banner-note">
-            Local mock mode active. Edits &amp; approvals simulate POST /recipes/{recipeId}/review.
-          </p>
-        ) : null}
-
-        <p className="eyebrow">STRUCTURED RECIPE</p>
-        {isEditing ? (
-          <label className="field">
-            Recipe title
-            <input
-              onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-              value={draft.title}
-            />
-          </label>
-        ) : (
-          <h1>{draft.title}</h1>
-        )}
-
-        <div className="toolbar">
-          <button
-            className="secondary-button"
-            onClick={() => setIsEditing((prev) => !prev)}
-            type="button"
-          >
-            {isEditing ? "Cancel edit" : "Edit recipe"}
-          </button>
-          <button
-            className="button"
-            disabled={isSaving}
-            onClick={() => handleSave(true)}
-            type="button"
-          >
-            {isSaving ? "Saving..." : "Approve & save (V02)"}
-          </button>
-          {isEditing ? (
-            <button
-              className="secondary-button"
-              disabled={isSaving}
-              onClick={() => handleSave(false)}
-              type="button"
-            >
-              Save draft edits
-            </button>
-          ) : null}
-        </div>
-
-        {saveMessage ? (
-          <p className="status" data-state={saveState} role="status">
-            {saveMessage}
-          </p>
-        ) : null}
-
-        {draft.uncertain_details.length > 0 ? (
-          <aside className="uncertain-callout" aria-label="Uncertain details">
-            <h2>Uncertain measurements &amp; timings</h2>
-            <p>
-              Andaaz Se preserves spoken ambiguities instead of guessing numbers. Review or clarify
-              these items:
+          {isMockMode ? (
+            <p className="status-banner">
+              Local mock mode active. Edits &amp; approvals simulate{" "}
+              <code>POST /recipes/{recipeId}/review</code>.
             </p>
-            <ul>
-              {draft.uncertain_details.map((item, idx) => (
-                <li key={idx}>
-                  {isEditing ? (
-                    <input
-                      className="inline-input"
-                      onChange={(event) => {
-                        const next = [...draft.uncertain_details];
-                        next[idx] = event.target.value;
-                        setDraft({ ...draft, uncertain_details: next });
-                      }}
-                      value={item}
-                    />
-                  ) : (
-                    item
-                  )}
-                </li>
-              ))}
-            </ul>
-          </aside>
-        ) : null}
+          ) : null}
 
-        <div className="recipe-grid">
-          <section className="panel">
-            <h2>Ingredients</h2>
-            <ul className="ingredient-list">
-              {draft.ingredients.map((ing, idx) => (
-                <li className="ingredient-row" key={`${ing.name}-${idx}`}>
-                  <div>
-                    <strong>{ing.name}</strong>
+          {saveMessage ? (
+            <p className="status-banner" data-state={saveState} role="status">
+              {saveMessage}
+            </p>
+          ) : null}
+
+          <div>
+            <span className="eyebrow-badge">Recipe Studio &middot; {recipeId}</span>
+            {isEditing ? (
+              <label className="field-label" style={{ marginTop: "12px" }}>
+                Recipe Title
+                <input
+                  className="input"
+                  onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+                  value={draft.title}
+                />
+              </label>
+            ) : (
+              <h1 className="hero-title" style={{ marginTop: "12px" }}>
+                {draft.title}
+              </h1>
+            )}
+          </div>
+
+          {draft.uncertain_details.length > 0 ? (
+            <aside className="uncertain-callout" aria-label="Uncertain details">
+              <h2>Uncertain Details Preserved (Zero Hallucinations)</h2>
+              <p>
+                Spoken ambiguities are highlighted rather than replaced with guessed quantities or
+                minutes:
+              </p>
+              <ul>
+                {draft.uncertain_details.map((item, idx) => (
+                  <li key={idx}>
                     {isEditing ? (
                       <input
-                        className="inline-input"
+                        className="input"
                         onChange={(event) => {
-                          const next = [...draft.ingredients];
-                          next[idx] = {
-                            ...ing,
-                            quantity: event.target.value || null,
-                          };
-                          setDraft({ ...draft, ingredients: next });
+                          const next = [...draft.uncertain_details];
+                          next[idx] = event.target.value;
+                          setDraft({ ...draft, uncertain_details: next });
                         }}
-                        placeholder="Add quantity"
-                        value={ing.quantity ?? ""}
+                        value={item}
                       />
                     ) : (
-                      <span className="quantity-text">
-                        {ing.quantity ?? "unmeasured"}
-                      </span>
+                      item
                     )}
-                  </div>
-                  <span className={`badge badge-conf-${ing.confidence}`}>
-                    {ing.confidence}
+                  </li>
+                ))}
+              </ul>
+            </aside>
+          ) : null}
+
+          <div className="two-col-grid">
+            <section className="stage-card">
+              <div className="section-header">
+                <h2>Grounded Ingredients</h2>
+                <span className="mono" style={{ fontSize: "0.78rem", color: "var(--outline)" }}>
+                  {draft.ingredients.length} items
+                </span>
+              </div>
+              <ul className="list-stack">
+                {draft.ingredients.map((ing, idx) => (
+                  <li className="row-item" key={`${ing.name}-${idx}`}>
+                    <div style={{ flex: 1 }}>
+                      <strong style={{ display: "block" }}>{ing.name}</strong>
+                      {isEditing ? (
+                        <input
+                          className="input"
+                          onChange={(event) => {
+                            const next = [...draft.ingredients];
+                            next[idx] = {
+                              ...ing,
+                              quantity: event.target.value || null,
+                            };
+                            setDraft({ ...draft, ingredients: next });
+                          }}
+                          placeholder="Add quantity"
+                          style={{ marginTop: "6px" }}
+                          value={ing.quantity ?? ""}
+                        />
+                      ) : (
+                        <span style={{ color: "var(--on-surface-variant)", fontSize: "0.86rem" }}>
+                          {ing.quantity ?? "unmeasured (visual only)"}
+                        </span>
+                      )}
+                    </div>
+                    <span className={`badge badge-conf-${ing.confidence}`}>{ing.confidence}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            <section className="stage-card">
+              <div className="section-header">
+                <h2>Synced Hinglish Transcript</h2>
+                {selectedTimestamp ? (
+                  <span className="mono" style={{ fontSize: "0.78rem", color: "var(--saffron)" }}>
+                    Selected: {selectedTimestamp}
                   </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section className="panel">
-            <h2>Original timestamped transcript</h2>
-            <ul className="transcript-list">
-              {detail.transcriptSegments.map((seg, idx) => (
-                <li
-                  className={
-                    selectedTimestamp === seg.start_time
-                      ? "transcript-row transcript-row-active"
-                      : "transcript-row"
-                  }
-                  key={`${seg.start_time}-${idx}`}
-                >
-                  <button
-                    className="timestamp-chip"
-                    onClick={() => setSelectedTimestamp(seg.start_time)}
-                    type="button"
+                ) : null}
+              </div>
+              <ul className="list-stack">
+                {detail.transcriptSegments.map((seg, idx) => (
+                  <li
+                    className={
+                      selectedTimestamp === seg.start_time
+                        ? "row-item row-item-active"
+                        : "row-item"
+                    }
+                    key={`${seg.start_time}-${idx}`}
+                    style={{ justifyContent: "flex-start", alignItems: "flex-start" }}
                   >
-                    {seg.start_time}
-                  </button>
-                  <span>{seg.text}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
-
-        <section className="panel">
-          <div className="step-header">
-            <h2>Step-by-step instructions</h2>
-            {selectedTimestamp ? (
-              <span className="selected-time">Focused timestamp: {selectedTimestamp}</span>
-            ) : null}
-          </div>
-          <ol className="step-list">
-            {draft.steps.map((step, idx) => (
-              <li
-                className={
-                  selectedTimestamp && selectedTimestamp === step.timestamp
-                    ? "step-card step-card-active"
-                    : "step-card"
-                }
-                key={step.step}
-              >
-                <div className="step-meta">
-                  <span className="step-num">Step {step.step}</span>
-                  {step.timestamp ? (
                     <button
                       className="timestamp-chip"
-                      onClick={() => setSelectedTimestamp(step.timestamp)}
+                      onClick={() => setSelectedTimestamp(seg.start_time)}
                       type="button"
                     >
-                      {step.timestamp}
+                      {seg.start_time}
                     </button>
+                    <span style={{ fontSize: "0.92rem", lineHeight: 1.5 }}>{seg.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+
+          <section className="stage-card">
+            <div className="section-header">
+              <h2>Step-by-Step Cooking Timeline</h2>
+              <span className="mono" style={{ fontSize: "0.78rem", color: "var(--outline)" }}>
+                Click any timestamp to highlight
+              </span>
+            </div>
+            <ol className="list-stack">
+              {draft.steps.map((step, idx) => (
+                <li
+                  className={
+                    selectedTimestamp && selectedTimestamp === step.timestamp
+                      ? "row-item row-item-active"
+                      : "row-item"
+                  }
+                  key={step.step}
+                  style={{ flexDirection: "column", alignItems: "stretch", gap: "8px" }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                    <span style={{ fontWeight: 700, color: "var(--saffron)" }}>
+                      Step {step.step}
+                    </span>
+                    {step.timestamp ? (
+                      <button
+                        className="timestamp-chip"
+                        onClick={() => setSelectedTimestamp(step.timestamp)}
+                        type="button"
+                      >
+                        {step.timestamp}
+                      </button>
+                    ) : null}
+                    <span className={`badge badge-conf-${step.confidence}`}>{step.confidence}</span>
+                  </div>
+
+                  {isEditing ? (
+                    <textarea
+                      className="textarea"
+                      onChange={(event) => {
+                        const next = [...draft.steps];
+                        next[idx] = { ...step, instruction: event.target.value };
+                        setDraft({ ...draft, steps: next });
+                      }}
+                      rows={2}
+                      value={step.instruction}
+                    />
+                  ) : (
+                    <p style={{ margin: 0, lineHeight: 1.55 }}>{step.instruction}</p>
+                  )}
+
+                  {step.visual_cue ? (
+                    <p style={{ margin: 0, color: "var(--on-surface-variant)", fontSize: "0.86rem" }}>
+                      <strong>Visual cue:</strong> {step.visual_cue}
+                    </p>
                   ) : null}
-                  <span className={`badge badge-conf-${step.confidence}`}>
-                    {step.confidence}
-                  </span>
-                </div>
-
-                {isEditing ? (
-                  <textarea
-                    className="step-textarea"
-                    onChange={(event) => {
-                      const next = [...draft.steps];
-                      next[idx] = { ...step, instruction: event.target.value };
-                      setDraft({ ...draft, steps: next });
-                    }}
-                    rows={2}
-                    value={step.instruction}
-                  />
-                ) : (
-                  <p className="step-instruction">{step.instruction}</p>
-                )}
-
-                {step.visual_cue ? (
-                  <p className="visual-cue">
-                    <strong>Visual cue:</strong> {step.visual_cue}
-                  </p>
-                ) : null}
-              </li>
-            ))}
-          </ol>
+                </li>
+              ))}
+            </ol>
+          </section>
         </section>
-      </section>
-    </main>
+      </main>
+    </>
   );
 }

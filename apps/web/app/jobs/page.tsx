@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import TopNav from "../../components/TopNav";
 import { MOCK_JOBS, fetchRecipeStatus, getApiBaseUrl } from "../../lib/recipes";
 import type { JobSummary } from "../../lib/recipes";
 
@@ -40,57 +41,66 @@ export default function JobsPage() {
   }
 
   return (
-    <main className="shell shell-wide">
-      <section className="page-card">
-        <div className="nav-row">
-          <Link className="back-link" href="/">
-            &larr; Andaaz Se
+    <>
+      <TopNav />
+      <main className="container">
+        <section className="section-header">
+          <div>
+            <span className="eyebrow-badge">AWS Step Functions · Async Pipeline</span>
+            <h1 className="hero-title" style={{ marginTop: "10px", fontSize: "clamp(1.8rem, 3.5vw, 2.4rem)" }}>
+              Live Pipeline &amp; Jobs Dashboard
+            </h1>
+            <p className="hero-sub">
+              Track uploaded cooking videos from S3 upload through FFmpeg, Amazon Transcribe,
+              batched Bedrock vision, and Strands recipe synthesis.
+            </p>
+          </div>
+          <Link className="btn btn-primary" href="/upload">
+            + Upload New Video
           </Link>
-          <Link className="back-link" href="/upload">
-            + Upload new video
-          </Link>
-        </div>
-
-        <p className="eyebrow">ASYNC PIPELINE</p>
-        <h1>Recipe processing jobs</h1>
-        <p className="intro">
-          Track uploaded cooking videos from S3 upload through FFmpeg, Transcribe, batched
-          vision analysis, and Strands recipe synthesis.
-        </p>
+        </section>
 
         {isMockMode ? (
-          <p className="banner-note">
-            Local mock mode active (NEXT_PUBLIC_API_BASE_URL is not set). Showing sample jobs.
+          <p className="status-banner">
+            Local mock mode active (<code>NEXT_PUBLIC_API_BASE_URL</code> is not set). Showing
+            sample jobs.
           </p>
         ) : null}
 
-        <form className="inline-form" onSubmit={handleLookup}>
+        <form
+          className="glass-card"
+          onSubmit={handleLookup}
+          style={{ display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" }}
+        >
           <input
             aria-label="Recipe ID"
+            className="input"
             maxLength={64}
             onChange={(event) => setLookupId(event.target.value)}
-            placeholder="Check status by Recipe ID (e.g. R001)"
+            placeholder="Lookup live status by Recipe ID (e.g. R001)"
+            style={{ flex: "1 1 260px" }}
             value={lookupId}
           />
-          <button className="button" disabled={isLoading} type="submit">
-            {isLoading ? "Checking..." : "Check status"}
+          <button className="btn btn-primary" disabled={isLoading} type="submit">
+            {isLoading ? "Checking..." : "Check Job Status"}
           </button>
         </form>
+
         {lookupMessage ? (
-          <p className="status" data-state="error" role="status">
+          <p className="status-banner" data-state="error" role="status">
             {lookupMessage}
           </p>
         ) : null}
 
-        <div className="job-list">
+        <section className="two-col-grid">
           {jobs.map((job) => (
-            <article className="job-item" key={job.recipeId}>
-              <div className="job-header">
+            <article className="stage-card" key={job.recipeId}>
+              <div className="section-header">
                 <div>
-                  <h2>{job.title}</h2>
-                  <p className="job-meta">
-                    Recipe <code>{job.recipeId}</code> &middot; Job <code>{job.jobId}</code>
-                  </p>
+                  <h3>{job.title}</h3>
+                  <span className="mono" style={{ fontSize: "0.78rem", color: "var(--outline)" }}>
+                    {job.recipeId} &middot; {job.jobId}
+                  </span>
                 </div>
                 <span className={`badge badge-${job.status.toLowerCase()}`}>{job.status}</span>
               </div>
@@ -102,30 +112,37 @@ export default function JobsPage() {
                     (job.status === "COMPLETED" && stage !== "FAILED") ||
                     (job.status === "PROCESSING" && stage === "UPLOADED");
                   return (
-                    <span className={active ? "stage stage-active" : "stage"} key={stage}>
+                    <span
+                      className={active ? "pipeline-stage pipeline-stage-active" : "pipeline-stage"}
+                      key={stage}
+                    >
                       {stage}
                     </span>
                   );
                 })}
               </div>
 
-              {job.error ? <p className="error-text">Error: {job.error}</p> : null}
+              {job.error ? (
+                <p className="status-banner" data-state="error">
+                  {job.error}
+                </p>
+              ) : null}
 
-              <div className="job-actions">
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "auto" }}>
                 {job.status === "COMPLETED" ? (
-                  <Link className="button" href={`/recipes/${job.recipeId}`}>
-                    Open recipe &amp; review
+                  <Link className="btn btn-primary btn-sm" href={`/recipes/${job.recipeId}`}>
+                    Open Recipe Studio &rarr;
                   </Link>
                 ) : (
-                  <Link className="secondary-link" href={`/recipes/${job.recipeId}`}>
-                    Preview recipe view
+                  <Link className="btn btn-secondary btn-sm" href={`/recipes/${job.recipeId}`}>
+                    Preview Studio
                   </Link>
                 )}
               </div>
             </article>
           ))}
-        </div>
-      </section>
-    </main>
+        </section>
+      </main>
+    </>
   );
 }

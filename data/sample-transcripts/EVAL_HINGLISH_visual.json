@@ -1,0 +1,26 @@
+{
+  "recipeId": "EVAL_HINGLISH",
+  "frames": [
+    {
+      "index": 1,
+      "timestamp": "00:00",
+      "objects": ["water", "cooking pan"],
+      "action": "boiling water",
+      "visual_state": "small bubbles forming"
+    },
+    {
+      "index": 2,
+      "timestamp": "00:05",
+      "objects": ["ginger", "tea leaves", "cooking pan"],
+      "action": "steeping ginger and tea",
+      "visual_state": "water turning deep amber"
+    },
+    {
+      "index": 3,
+      "timestamp": "00:10",
+      "objects": ["milk", "sugar", "cooking pan"],
+      "action": "simmering milk tea",
+      "visual_state": "tea frothing up to rim"
+    }
+  ]
+}

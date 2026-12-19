@@ -1,0 +1,19 @@
+{
+  "recipeId": "EVAL_VISUAL",
+  "frames": [
+    {
+      "index": 1,
+      "timestamp": "00:00",
+      "objects": ["pyaaz", "tamatar", "cooking pan"],
+      "action": "sauteing onion tomato masala",
+      "visual_state": "masala releasing oil"
+    },
+    {
+      "index": 2,
+      "timestamp": "00:05",
+      "objects": ["paneer", "dhaniya", "cooking pan"],
+      "action": "folding crumbled paneer and coriander",
+      "visual_state": "paneer evenly coated in masala"
+    }
+  ]
+}

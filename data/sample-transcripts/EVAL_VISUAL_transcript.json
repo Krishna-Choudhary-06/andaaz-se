@@ -1,0 +1,17 @@
+{
+  "recipeId": "EVAL_VISUAL",
+  "title": "Paneer Bhurji",
+  "language": "hi-IN,en-IN",
+  "segments": [
+    {
+      "start_time": 0.0,
+      "end_time": 4.0,
+      "text": "Ab isme yeh sabzi daal kar achhe se bhunein."
+    },
+    {
+      "start_time": 5.0,
+      "end_time": 9.5,
+      "text": "Aur ab yeh daal kar halka sa mix karein."
+    }
+  ]
+}

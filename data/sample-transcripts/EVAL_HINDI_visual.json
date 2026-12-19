@@ -1,0 +1,26 @@
+{
+  "recipeId": "EVAL_HINDI",
+  "frames": [
+    {
+      "index": 1,
+      "timestamp": "00:00",
+      "objects": ["tel", "cooking pan"],
+      "action": "heating oil in kadhai",
+      "visual_state": "oil shimmering"
+    },
+    {
+      "index": 2,
+      "timestamp": "00:05",
+      "objects": ["jeera", "tel", "cooking pan"],
+      "action": "tempering cumin seeds",
+      "visual_state": "jeera crackling and browning"
+    },
+    {
+      "index": 3,
+      "timestamp": "00:10",
+      "objects": ["aloo", "haldi", "mirch", "cooking pan"],
+      "action": "tossing potato cubes with spices",
+      "visual_state": "potatoes coated in yellow turmeric"
+    }
+  ]
+}

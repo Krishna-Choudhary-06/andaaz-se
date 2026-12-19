@@ -27,6 +27,7 @@ _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _VAGUE_PATTERNS: tuple[tuple[str, str], ...] = (
     ("thoda sa", "thoda sa"),
     ("swaad anusar", "swaad anusar"),
+    ("swad anusar", "swad anusar"),
     ("andaaz se", "andaaz se"),
     ("mutthi bhar", "mutthi bhar"),
     ("halka sa", "halka sa"),

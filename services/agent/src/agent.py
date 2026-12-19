@@ -42,7 +42,15 @@ def _synthesize_local_mock_recipe(recipe_id: str) -> dict[str, Any]:
         lowered = speech.lower()
         is_vague = any(
             phrase in lowered
-            for phrase in ("thoda sa", "swaad anusar", "andaaz se", "jab color badal jaye", "mutthi bhar")
+            for phrase in (
+                "thoda sa",
+                "swaad anusar",
+                "swad anusar",
+                "andaaz se",
+                "jab color badal jaye",
+                "mutthi bhar",
+                "halka sa",
+            )
         )
         if is_vague:
             uncertain_details.append(

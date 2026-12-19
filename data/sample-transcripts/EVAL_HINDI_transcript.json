@@ -1,0 +1,22 @@
+{
+  "recipeId": "EVAL_HINDI",
+  "title": "Jeera Aloo (Hindi)",
+  "language": "hi-IN",
+  "segments": [
+    {
+      "start_time": 0.0,
+      "end_time": 4.0,
+      "text": "Kadhai mein do chammach tel garam karein."
+    },
+    {
+      "start_time": 5.0,
+      "end_time": 9.5,
+      "text": "Ab ek chammach jeera daal kar tadka lagayein."
+    },
+    {
+      "start_time": 10.0,
+      "end_time": 14.5,
+      "text": "Uble hue aloo daalein aur haldi mirch milayein."
+    }
+  ]
+}

@@ -128,6 +128,18 @@ Resources:
             ExpirationInDays: 7
             NoncurrentVersionExpiration:
               NoncurrentDays: 7
+          - Id: CleanupTemporaryAudio
+            Prefix: audio/
+            Status: Enabled
+            ExpirationInDays: 7
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+          - Id: CleanupTemporaryFrames
+            Prefix: frames/
+            Status: Enabled
+            ExpirationInDays: 7
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
           - Id: AbortIncompleteMultipartUploads
             Status: Enabled
             AbortIncompleteMultipartUpload:
@@ -221,7 +233,7 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-upload-url'
-      RetentionInDays: 14
+      RetentionInDays: 7
 
   UploadUrlRole:
     Type: AWS::IAM::Role
@@ -258,7 +270,7 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-create-recipe'
-      RetentionInDays: 14
+      RetentionInDays: 7
 
   CreateRecipeRole:
     Type: AWS::IAM::Role
@@ -362,19 +374,43 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-read-recipe'
-      RetentionInDays: 14
+      RetentionInDays: 7
 
   GetRecipeStatusLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-get-recipe-status'
-      RetentionInDays: 14
+      RetentionInDays: 7
 
   ReviewRecipeLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-review-recipe'
-      RetentionInDays: 14
+      RetentionInDays: 7
+
+  MediaAudioLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-media-audio'
+      RetentionInDays: 7
+
+  MediaTranscribeStatusLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-media-transcribe-status'
+      RetentionInDays: 7
+
+  MediaFramesLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-media-frames'
+      RetentionInDays: 7
+
+  RecipeAgentLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-recipe-agent'
+      RetentionInDays: 7
 
   ReadRecipeRole:
     Type: AWS::IAM::Role

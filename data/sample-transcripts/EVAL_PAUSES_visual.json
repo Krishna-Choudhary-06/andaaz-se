@@ -1,0 +1,26 @@
+{
+  "recipeId": "EVAL_PAUSES",
+  "frames": [
+    {
+      "index": 1,
+      "timestamp": "00:00",
+      "objects": ["tel", "cooking pan"],
+      "action": "heating oil",
+      "visual_state": "oil warming"
+    },
+    {
+      "index": 2,
+      "timestamp": "00:10",
+      "objects": ["pyaaz", "cooking pan"],
+      "action": "sauteing sliced onions",
+      "visual_state": "onions turning translucent"
+    },
+    {
+      "index": 3,
+      "timestamp": "00:25",
+      "objects": ["aloo", "pyaaz", "cooking pan"],
+      "action": "adding sliced potatoes",
+      "visual_state": "potatoes mixed with onions"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "recipeId": "EVAL_HINGLISH",
+  "title": "Adrak Masala Chai",
+  "language": "hi-IN,en-IN",
+  "segments": [
+    {
+      "start_time": 0.0,
+      "end_time": 4.5,
+      "text": "Pan mein ek cup water boil karne rakhein."
+    },
+    {
+      "start_time": 5.0,
+      "end_time": 9.5,
+      "text": "Crushed ginger aur thoda sa chai patti add karein."
+    },
+    {
+      "start_time": 10.0,
+      "end_time": 14.5,
+      "text": "Ab milk aur sugar daal kar ache se ubaal lein."
+    }
+  ]
+}

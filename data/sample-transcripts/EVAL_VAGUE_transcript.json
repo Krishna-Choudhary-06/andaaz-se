@@ -1,0 +1,17 @@
+{
+  "recipeId": "EVAL_VAGUE",
+  "title": "Dal Tadka (Andaaz Se)",
+  "language": "hi-IN,en-IN",
+  "segments": [
+    {
+      "start_time": 0.0,
+      "end_time": 4.5,
+      "text": "Pan mein thoda sa ghee daalein."
+    },
+    {
+      "start_time": 5.0,
+      "end_time": 9.5,
+      "text": "Namak swad anusar aur jeera andaaz se daal dein."
+    }
+  ]
+}

@@ -75,6 +75,29 @@ def test_extract_audio_local_missing_file_raises(tmp_path: Path) -> None:
         extract_audio_local(tmp_path / "missing.mp4", tmp_path / "out.wav")
 
 
+def test_extract_audio_local_rejects_traversal_and_dash_injection(tmp_path: Path) -> None:
+    allowed_dir = tmp_path / "allowed"
+    allowed_dir.mkdir()
+    outside_mp4 = tmp_path / "outside.mp4"
+    _create_sample_mp4(outside_mp4)
+
+    with pytest.raises(ValueError, match="escapes allowed directory"):
+        extract_audio_local(
+            outside_mp4,
+            allowed_dir / "out.wav",
+            allowed_dir=allowed_dir,
+        )
+
+    inside_mp4 = allowed_dir / "-evil.mp4"
+    inside_mp4.write_bytes(outside_mp4.read_bytes())
+    with pytest.raises(ValueError, match="cannot start with '-'"):
+        extract_audio_local(
+            inside_mp4,
+            allowed_dir / "out.wav",
+            allowed_dir=allowed_dir,
+        )
+
+
 def test_extract_audio_from_s3_uploads_to_audio_prefix(tmp_path: Path) -> None:
     sample_mp4 = tmp_path / "source.mp4"
     _create_sample_mp4(sample_mp4)

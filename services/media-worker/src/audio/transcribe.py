@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -14,7 +13,6 @@ from .extractor import audio_s3_key
 
 DEFAULT_LANGUAGE_CODE = "hi-IN"
 DEFAULT_HINGLISH_OPTIONS = ["hi-IN", "en-IN"]
-_JOB_NAME_UNSAFE_RE = re.compile(r"[^0-9A-Za-z._-]+")
 
 
 def transcription_s3_key(recipe_id: str) -> str:
@@ -26,7 +24,16 @@ def transcription_s3_key(recipe_id: str) -> str:
 
 
 def _sanitize_job_name(raw_name: str) -> str:
-    sanitized = _JOB_NAME_UNSAFE_RE.sub("-", raw_name).strip("-")
+    chars: list[str] = []
+    prev_dash = False
+    for ch in raw_name:
+        if ch.isascii() and (ch.isalnum() or ch in "._-"):
+            chars.append(ch)
+            prev_dash = False
+        elif not prev_dash:
+            chars.append("-")
+            prev_dash = True
+    sanitized = "".join(chars).strip("-")
     if not sanitized:
         raise ValueError("job_name must contain at least one alphanumeric character.")
     return sanitized[:200]

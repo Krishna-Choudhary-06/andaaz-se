@@ -33,6 +33,62 @@ Globals:
     MemorySize: 256
 
 Resources:
+  AccessLogsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Dedicated private bucket receiving S3 server access logs for VideoBucket.
+    Properties:
+      BucketName: !Sub 'andaaz-se-access-logs-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireAccessLogs
+            Status: Enabled
+            ExpirationInDays: 90
+
+  AccessLogsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref AccessLogsBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowS3ServerAccessLogs
+            Effect: Allow
+            Principal:
+              Service: logging.s3.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub '${AccessLogsBucket.Arn}/video-bucket-logs/*'
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !GetAtt VideoBucket.Arn
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt AccessLogsBucket.Arn
+              - !Sub '${AccessLogsBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
   VideoBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -61,6 +117,9 @@ Resources:
               SSEAlgorithm: AES256
       VersioningConfiguration:
         Status: Enabled
+      LoggingConfiguration:
+        DestinationBucketName: !Ref AccessLogsBucket
+        LogFilePrefix: video-bucket-logs/
       LifecycleConfiguration:
         Rules:
           - Id: CleanupTemporaryMedia
@@ -143,9 +202,11 @@ Resources:
         why: HTTP API provides the two lightweight upload and recipe endpoints without REST API-only features.
         must:
           - Keep allowed browser origins restricted to WebOrigin.
-          - Add an authorizer before public production use; CORS is not authentication.
+          - Add a Cognito/JWT DefaultAuthorizer before public production use; CORS is not authentication.
         mutable: change-with-constraints
     Properties:
+      # MVP demo configuration: intentionally unauthenticated for local/hackathon testing.
+      # Before production, add Auth.DefaultAuthorizer (e.g. OAuth2/Cognito JWT authorizer).
       CorsConfiguration:
         AllowOrigins:
           - !Ref WebOrigin
@@ -268,7 +329,7 @@ Resources:
                 Action:
                   - transcribe:StartTranscriptionJob
                   - transcribe:GetTranscriptionJob
-                Resource: '*'
+                Resource: !Sub 'arn:${AWS::Partition}:transcribe:${AWS::Region}:${AWS::AccountId}:transcription-job/andaaz-se-*'
               - Sid: WriteTranscriptReference
                 Effect: Allow
                 Action:

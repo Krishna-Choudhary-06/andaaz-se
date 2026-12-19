@@ -1,0 +1,37 @@
+{
+  "recipeId": "R001",
+  "frames": [
+    {
+      "index": 1,
+      "timestamp": "00:00",
+      "objects": ["ghee", "cooking pan"],
+      "action": "heating ghee",
+      "visual_state": "ghee melting in kadhai",
+      "s3Key": "frames/R001/000000.jpg"
+    },
+    {
+      "index": 2,
+      "timestamp": "00:05",
+      "objects": ["carrots", "cooking pan", "spatula"],
+      "action": "stirring carrots",
+      "visual_state": "grated carrots sizzling in pan",
+      "s3Key": "frames/R001/000005.jpg"
+    },
+    {
+      "index": 3,
+      "timestamp": "00:10",
+      "objects": ["carrots", "milk", "cooking pan"],
+      "action": "pouring milk into carrots",
+      "visual_state": "carrots softening and turning bright orange",
+      "s3Key": "frames/R001/000010.jpg"
+    },
+    {
+      "index": 4,
+      "timestamp": "00:15",
+      "objects": ["carrots", "milk", "sugar", "cooking pan"],
+      "action": "simmering and stirring mixture",
+      "visual_state": "milk reducing and thickening",
+      "s3Key": "frames/R001/000015.jpg"
+    }
+  ]
+}

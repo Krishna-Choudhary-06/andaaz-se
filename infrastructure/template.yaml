@@ -320,6 +320,7 @@ Resources:
                   - !Sub '${VideoBucket.Arn}/transcriptions/*'
                   - !Sub '${VideoBucket.Arn}/frames/*'
                   - !Sub '${VideoBucket.Arn}/visual-analysis/*'
+                  - !Sub '${VideoBucket.Arn}/recipes/*'
               - Sid: WriteExtractedAudioAndTranscripts
                 Effect: Allow
                 Action: s3:PutObject
@@ -328,6 +329,7 @@ Resources:
                   - !Sub '${VideoBucket.Arn}/transcriptions/*'
                   - !Sub '${VideoBucket.Arn}/frames/*'
                   - !Sub '${VideoBucket.Arn}/visual-analysis/*'
+                  - !Sub '${VideoBucket.Arn}/recipes/*'
               - Sid: ManageTranscriptionJobs
                 Effect: Allow
                 Action:

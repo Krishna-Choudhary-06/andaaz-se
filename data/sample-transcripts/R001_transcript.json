@@ -1,0 +1,27 @@
+{
+  "recipeId": "R001",
+  "title": "Gajar Halwa (Homestyle)",
+  "language": "hi-IN,en-IN",
+  "segments": [
+    {
+      "start_time": 0.0,
+      "end_time": 4.5,
+      "text": "Kadhai mein thoda sa ghee garam karein."
+    },
+    {
+      "start_time": 5.0,
+      "end_time": 9.5,
+      "text": "Ab kaddukas ki hui carrots daal kar achhe se bhunein."
+    },
+    {
+      "start_time": 10.0,
+      "end_time": 14.5,
+      "text": "Jab color badal jaye toh isme milk daal dein."
+    },
+    {
+      "start_time": 15.0,
+      "end_time": 19.5,
+      "text": "Andaaz se sugar aur thoda sa elaichi powder milayein."
+    }
+  ]
+}

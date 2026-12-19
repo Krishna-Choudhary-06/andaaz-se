@@ -318,23 +318,34 @@ Resources:
                   - !Sub '${VideoBucket.Arn}/uploads/*'
                   - !Sub '${VideoBucket.Arn}/audio/*'
                   - !Sub '${VideoBucket.Arn}/transcriptions/*'
+                  - !Sub '${VideoBucket.Arn}/frames/*'
+                  - !Sub '${VideoBucket.Arn}/visual-analysis/*'
               - Sid: WriteExtractedAudioAndTranscripts
                 Effect: Allow
                 Action: s3:PutObject
                 Resource:
                   - !Sub '${VideoBucket.Arn}/audio/*'
                   - !Sub '${VideoBucket.Arn}/transcriptions/*'
+                  - !Sub '${VideoBucket.Arn}/frames/*'
+                  - !Sub '${VideoBucket.Arn}/visual-analysis/*'
               - Sid: ManageTranscriptionJobs
                 Effect: Allow
                 Action:
                   - transcribe:StartTranscriptionJob
                   - transcribe:GetTranscriptionJob
                 Resource: !Sub 'arn:${AWS::Partition}:transcribe:${AWS::Region}:${AWS::AccountId}:transcription-job/andaaz-se-*'
+              - Sid: InvokeBedrockVisionModel
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/us.amazon.nova-lite-v1:0'
               - Sid: WriteTranscriptReference
                 Effect: Allow
                 Action:
                   - dynamodb:PutItem
                   - dynamodb:UpdateItem
+                  - dynamodb:BatchWriteItem
                 Resource: !GetAtt AndaazSeTable.Arn
 
   UploadUrlFunction:

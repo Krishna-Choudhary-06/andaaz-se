@@ -1,0 +1,300 @@
+"""Batched vision analysis with pluggable provider, S3 caching, and DynamoDB tracking."""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Protocol, Sequence
+
+import boto3
+from botocore.exceptions import ClientError
+
+from ..common import validate_recipe_id
+from .extractor import ExtractedFrame
+
+DEFAULT_BATCH_SIZE = 5
+DEFAULT_BEDROCK_MODEL_ID = "us.amazon.nova-lite-v1:0"
+
+
+class VisionProvider(Protocol):
+    """Protocol for batched multimodal frame analysis providers."""
+
+    def analyze_batch(self, frames: Sequence[FrameInput]) -> list[dict[str, Any]]:
+        """Analyze a batch of frames and return structured per-timestamp dicts."""
+
+
+class FrameInput:
+    """In-memory frame payload passed to a VisionProvider."""
+
+    def __init__(
+        self,
+        *,
+        index: int,
+        timestamp: str,
+        image_bytes: bytes,
+        s3_key: str = "",
+    ) -> None:
+        self.index = index
+        self.timestamp = timestamp
+        self.image_bytes = image_bytes
+        self.s3_key = s3_key
+
+
+def visual_analysis_s3_key(recipe_id: str) -> str:
+    """Return the canonical S3 cache key visual-analysis/{recipe_id}.json."""
+    return f"visual-analysis/{validate_recipe_id(recipe_id)}.json"
+
+
+def _normalize_entry(raw: dict[str, Any], fallback_timestamp: str) -> dict[str, Any]:
+    objects = raw.get("objects")
+    if not isinstance(objects, list):
+        objects = []
+    return {
+        "timestamp": str(raw.get("timestamp") or fallback_timestamp),
+        "objects": [str(item) for item in objects],
+        "action": str(raw.get("action") or ""),
+        "visual_state": str(raw.get("visual_state") or ""),
+    }
+
+
+class MockVisionProvider:
+    """Deterministic zero-cost vision provider for local testing and dry runs."""
+
+    def analyze_batch(self, frames: Sequence[FrameInput]) -> list[dict[str, Any]]:
+        return [
+            {
+                "timestamp": frame.timestamp,
+                "objects": ["cooking pan", "ingredients"],
+                "action": "cooking preparation (mock)",
+                "visual_state": f"frame {frame.index} captured at {frame.timestamp}",
+            }
+            for frame in frames
+        ]
+
+
+class BedrockVisionProvider:
+    """Amazon Bedrock Converse multimodal batch analyzer."""
+
+    def __init__(
+        self,
+        *,
+        model_id: str | None = None,
+        bedrock_client: Any | None = None,
+    ) -> None:
+        self.model_id = (
+            model_id
+            or os.getenv("BEDROCK_VISION_MODEL_ID", DEFAULT_BEDROCK_MODEL_ID)
+        ).strip()
+        self._client = bedrock_client or boto3.client("bedrock-runtime")
+
+    def analyze_batch(self, frames: Sequence[FrameInput]) -> list[dict[str, Any]]:
+        if not frames:
+            return []
+
+        timestamps = [frame.timestamp for frame in frames]
+        prompt = (
+            "Analyze these sequential cooking video frames in order for timestamps "
+            f"{', '.join(timestamps)}. Return ONLY a valid JSON array with one object per "
+            "frame using this exact schema: "
+            '{"timestamp": "MM:SS", "objects": ["item1", "item2"], '
+            '"action": "short verb phrase", "visual_state": "short visual state"}.'
+        )
+
+        content: list[dict[str, Any]] = [{"text": prompt}]
+        for frame in frames:
+            content.append({"text": f"Frame at {frame.timestamp}:"})
+            content.append(
+                {
+                    "image": {
+                        "format": "jpeg",
+                        "source": {"bytes": frame.image_bytes},
+                    }
+                }
+            )
+
+        response = self._client.converse(
+            modelId=self.model_id,
+            messages=[{"role": "user", "content": content}],
+            inferenceConfig={"temperature": 0.1, "maxTokens": 1024},
+        )
+
+        output_parts = response["output"]["message"]["content"]
+        raw_text = "".join(part.get("text", "") for part in output_parts).strip()
+        parsed = _extract_json_array(raw_text)
+
+        results: list[dict[str, Any]] = []
+        for idx, frame in enumerate(frames):
+            item = parsed[idx] if idx < len(parsed) and isinstance(parsed[idx], dict) else {}
+            results.append(_normalize_entry(item, frame.timestamp))
+        return results
+
+
+def _extract_json_array(raw_text: str) -> list[Any]:
+    text = raw_text.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if len(lines) >= 3:
+            text = "\n".join(lines[1:-1]).strip()
+    start = text.find("[")
+    end = text.rfind("]")
+    if start != -1 and end != -1 and end > start:
+        text = text[start : end + 1]
+    loaded = json.loads(text)
+    if not isinstance(loaded, list):
+        raise ValueError("Vision model response must be a JSON array.")
+    return loaded
+
+
+def get_vision_provider(provider_name: str | None = None) -> VisionProvider:
+    """Instantiate a VisionProvider from ``provider_name`` or ``VISION_PROVIDER`` env var."""
+    selected = (
+        provider_name
+        if provider_name is not None
+        else os.getenv("VISION_PROVIDER", "bedrock")
+    ).strip().lower()
+
+    if selected in {"mock", "dry-run", "dry_run"}:
+        return MockVisionProvider()
+    if selected == "bedrock":
+        return BedrockVisionProvider()
+    raise ValueError(f"Unsupported VISION_PROVIDER: '{selected}'.")
+
+
+def analyze_frames_in_batches(
+    frames: Sequence[FrameInput],
+    *,
+    provider: VisionProvider | None = None,
+    batch_size: int | None = None,
+) -> list[dict[str, Any]]:
+    """Process frames in batches so vision calls are minimized."""
+    resolved_batch_size = (
+        batch_size
+        if batch_size is not None
+        else int(os.getenv("VISION_BATCH_SIZE", str(DEFAULT_BATCH_SIZE)))
+    )
+    if resolved_batch_size <= 0:
+        raise ValueError("batch_size must be a positive integer.")
+
+    active_provider = provider or get_vision_provider()
+    results: list[dict[str, Any]] = []
+
+    for start in range(0, len(frames), resolved_batch_size):
+        batch = frames[start : start + resolved_batch_size]
+        batch_results = active_provider.analyze_batch(batch)
+        for idx, frame in enumerate(batch):
+            entry = (
+                batch_results[idx]
+                if idx < len(batch_results) and isinstance(batch_results[idx], dict)
+                else {}
+            )
+            normalized = _normalize_entry(entry, frame.timestamp)
+            if frame.s3_key:
+                normalized["s3Key"] = frame.s3_key
+            normalized["index"] = frame.index
+            results.append(normalized)
+
+    return results
+
+
+def load_local_frame_inputs(frames: Sequence[ExtractedFrame]) -> list[FrameInput]:
+    """Read extracted local JPEG frames into FrameInput objects."""
+    return [
+        FrameInput(
+            index=frame.index,
+            timestamp=frame.timestamp,
+            image_bytes=Path(frame.path).read_bytes(),
+        )
+        for frame in frames
+    ]
+
+
+def analyze_and_cache_s3_frames(
+    bucket: str,
+    recipe_id: str,
+    frame_records: Sequence[dict[str, Any]],
+    *,
+    provider: VisionProvider | None = None,
+    batch_size: int | None = None,
+    force_refresh: bool = False,
+    s3_client: Any | None = None,
+) -> dict[str, Any]:
+    """Analyze S3 frames in batches and cache the full output at visual-analysis/{recipe_id}.json."""
+    safe_recipe_id = validate_recipe_id(recipe_id)
+    cache_key = visual_analysis_s3_key(safe_recipe_id)
+    client = s3_client or boto3.client("s3")
+
+    if not force_refresh:
+        try:
+            cached = client.get_object(Bucket=bucket, Key=cache_key)
+            return json.loads(cached["Body"].read())
+        except ClientError as exc:
+            error_code = exc.response.get("Error", {}).get("Code", "")
+            if error_code not in {"NoSuchKey", "404", "NotFound"}:
+                raise
+
+    frame_inputs: list[FrameInput] = []
+    for idx, record in enumerate(frame_records, start=1):
+        s3_key = str(record["s3Key"])
+        obj = client.get_object(Bucket=bucket, Key=s3_key)
+        frame_inputs.append(
+            FrameInput(
+                index=int(record.get("index", idx)),
+                timestamp=str(record["timestamp"]),
+                image_bytes=obj["Body"].read(),
+                s3_key=s3_key,
+            )
+        )
+
+    observations = analyze_frames_in_batches(
+        frame_inputs,
+        provider=provider,
+        batch_size=batch_size,
+    )
+    payload = {
+        "recipeId": safe_recipe_id,
+        "s3Key": cache_key,
+        "frames": observations,
+    }
+    client.put_object(
+        Bucket=bucket,
+        Key=cache_key,
+        Body=json.dumps(payload, indent=2).encode("utf-8"),
+        ContentType="application/json",
+    )
+    return payload
+
+
+def record_frame_references(
+    table_name: str,
+    recipe_id: str,
+    observations: Sequence[dict[str, Any]],
+    *,
+    dynamodb_resource: Any | None = None,
+) -> list[dict[str, Any]]:
+    """Write lightweight FRAME#F001 reference items into AndaazSeTable."""
+    safe_recipe_id = validate_recipe_id(recipe_id)
+    resource = dynamodb_resource or boto3.resource("dynamodb")
+    table = resource.Table(table_name)
+    now = datetime.now(timezone.utc).isoformat()
+    written: list[dict[str, Any]] = []
+
+    with table.batch_writer() as batch:
+        for fallback_idx, obs in enumerate(observations, start=1):
+            index = int(obs.get("index", fallback_idx))
+            item: dict[str, Any] = {
+                "PK": f"RECIPE#{safe_recipe_id}",
+                "SK": f"FRAME#F{index:03d}",
+                "entityType": "FRAME",
+                "recipeId": safe_recipe_id,
+                "timestamp": str(obs["timestamp"]),
+                "action": str(obs.get("action") or ""),
+                "visual_state": str(obs.get("visual_state") or ""),
+                "s3Key": str(obs.get("s3Key") or ""),
+                "updatedAt": now,
+            }
+            batch.put_item(Item=item)
+            written.append(item)
+
+    return written

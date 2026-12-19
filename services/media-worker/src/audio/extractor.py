@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -11,42 +10,21 @@ from typing import Any
 
 import boto3
 
-_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+from ..common import (
+    resolve_within_allowed_dir,
+    validate_ffmpeg_bin,
+    validate_recipe_id,
+    validate_s3_key,
+)
 
 
 class AudioExtractionError(RuntimeError):
     """Raised when FFmpeg fails to extract audio from a video."""
 
 
-def _validate_recipe_id(recipe_id: str) -> str:
-    cleaned = recipe_id.strip()
-    if not _SAFE_ID_RE.fullmatch(cleaned) or cleaned.startswith("-"):
-        raise ValueError(
-            "recipe_id must be 1-64 alphanumeric, underscore, or hyphen characters and cannot start with '-'."
-        )
-    return cleaned
-
-
-def _validate_cli_arg_path(path: Path, label: str) -> None:
-    path_str = str(path)
-    if "\x00" in path_str:
-        raise ValueError(f"{label} contains an invalid null byte.")
-    if path.name.startswith("-") or path_str.startswith("-"):
-        raise ValueError(f"{label} cannot start with '-' (argument injection guard).")
-
-
-def _validate_ffmpeg_bin(ffmpeg_bin: str) -> str:
-    cleaned = ffmpeg_bin.strip()
-    if not cleaned or cleaned.startswith("-") or "\x00" in cleaned:
-        raise ValueError("Invalid ffmpeg executable name or path.")
-    if any(ch in cleaned for ch in (";", "&", "|", "`", "$", ">", "<", "\n", "\r")):
-        raise ValueError("Invalid characters in ffmpeg executable path.")
-    return cleaned
-
-
 def audio_s3_key(recipe_id: str) -> str:
     """Return the canonical S3 object key for a recipe's extracted WAV audio."""
-    return f"audio/{_validate_recipe_id(recipe_id)}.wav"
+    return f"audio/{validate_recipe_id(recipe_id)}.wav"
 
 
 def extract_audio_local(
@@ -57,22 +35,16 @@ def extract_audio_local(
     allowed_dir: str | Path | None = None,
 ) -> Path:
     """Extract 16kHz mono WAV audio (-vn -ac 1 -ar 16000) from a local video file."""
-    source = Path(video_path).resolve(strict=True)
+    source = resolve_within_allowed_dir(
+        video_path, allowed_dir, "video_path", must_exist=True
+    )
     if not source.is_file():
         raise FileNotFoundError(f"Video file not found: {source}")
 
-    destination = Path(output_wav_path).resolve()
-
-    if allowed_dir is not None:
-        base_dir = Path(allowed_dir).resolve()
-        if not source.is_relative_to(base_dir):
-            raise ValueError(f"Input video path escapes allowed directory: {base_dir}")
-        if not destination.is_relative_to(base_dir):
-            raise ValueError(f"Output WAV path escapes allowed directory: {base_dir}")
-
-    _validate_cli_arg_path(source, "video_path")
-    _validate_cli_arg_path(destination, "output_wav_path")
-    safe_ffmpeg = _validate_ffmpeg_bin(ffmpeg_bin)
+    destination = resolve_within_allowed_dir(
+        output_wav_path, allowed_dir, "output_wav_path"
+    )
+    safe_ffmpeg = validate_ffmpeg_bin(ffmpeg_bin)
 
     destination.parent.mkdir(parents=True, exist_ok=True)
 
@@ -115,10 +87,8 @@ def extract_audio_from_s3(
     ffmpeg_bin: str = "ffmpeg",
 ) -> str:
     """Download a video from S3, extract 16kHz mono WAV audio, and upload it to audio/{recipe_id}.wav."""
-    if not video_key or ".." in video_key.split("/") or video_key.startswith("/"):
-        raise ValueError("Invalid S3 video_key.")
-
-    safe_recipe_id = _validate_recipe_id(recipe_id)
+    validate_s3_key(video_key, "video_key")
+    safe_recipe_id = validate_recipe_id(recipe_id)
     client = s3_client or boto3.client("s3")
     target_key = audio_s3_key(safe_recipe_id)
 

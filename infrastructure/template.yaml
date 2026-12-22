@@ -44,7 +44,7 @@ Parameters:
     Description: Optional Google Gemini API key used when Bedrock is unavailable or VISION_PROVIDER/AGENT_PROVIDER=gemini.
   GeminiModelId:
     Type: String
-    Default: gemini-2.5-flash
+    Default: gemini-3.5-flash-lite
     Description: Gemini model ID used when GEMINI_API_KEY is configured.
 
 Conditions:
@@ -670,6 +670,8 @@ Resources:
           UPLOADS_BUCKET: !Ref VideoBucket
           TABLE_NAME: !Ref AndaazSeTable
           FFMPEG_BIN: /opt/bin/ffmpeg
+          GEMINI_API_KEY: !Ref GeminiApiKey
+          GEMINI_MODEL_ID: !Ref GeminiModelId
 
   MediaTranscribeStatusFunction:
     Type: AWS::Serverless::Function
@@ -702,6 +704,8 @@ Resources:
           UPLOADS_BUCKET: !Ref VideoBucket
           TABLE_NAME: !Ref AndaazSeTable
           FFMPEG_BIN: /opt/bin/ffmpeg
+          GEMINI_API_KEY: !Ref GeminiApiKey
+          GEMINI_MODEL_ID: !Ref GeminiModelId
           BEDROCK_VISION_MODEL_ID: !Ref BedrockVisionModelId
           GEMINI_API_KEY: !Ref GeminiApiKey
           GEMINI_MODEL_ID: !Ref GeminiModelId
@@ -785,6 +789,9 @@ Resources:
                     Choices:
                       - Variable: $.status
                         StringEquals: SKIPPED_SCP
+                        Next: TranscribeReady
+                      - Variable: $.status
+                        StringEquals: COMPLETED_GEMINI
                         Next: TranscribeReady
                     Default: WaitForTranscribe
                   WaitForTranscribe:

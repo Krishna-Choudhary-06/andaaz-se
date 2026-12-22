@@ -14,7 +14,7 @@ from typing import Any
 from botocore.exceptions import ClientError
 
 logger = logging.getLogger(__name__)
-DEFAULT_GEMINI_AGENT_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_AGENT_MODEL = "gemini-3.5-flash-lite"
 
 from .prompts import RECIPE_AGENT_SYSTEM_PROMPT
 from .tools import (
@@ -146,7 +146,7 @@ def _post_gemini_generate(api_key: str, model_id: str, prompt: str) -> dict[str,
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {
                     "temperature": 0.1,
-                    "maxOutputTokens": 2048,
+                    "maxOutputTokens": 4096,
                     "responseMimeType": "application/json",
                 },
             }
@@ -179,7 +179,7 @@ def _synthesize_with_gemini(recipe_id: str) -> dict[str, Any]:
 
     prompt = (
         f"{RECIPE_AGENT_SYSTEM_PROMPT}\n\n"
-        "Return ONLY a valid JSON object matching this exact schema:\n"
+        "Return ONLY a valid JSON object matching this exact schema (no extra keys like visual_state):\n"
         '{"title": str, "ingredients": [{"name": str, "quantity": str|null, "confidence": "high"|"medium"|"low"}], '
         '"steps": [{"step": int, "instruction": str, "timestamp": str|null, "visual_cue": str|null, "confidence": "high"|"medium"|"low"}], '
         '"uncertain_details": [str]}\n\n'
@@ -221,7 +221,74 @@ def _synthesize_with_gemini(recipe_id: str) -> dict[str, Any]:
     candidates = payload.get("candidates") or []
     raw_parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
     raw_text = "".join(part.get("text", "") for part in raw_parts).strip()
-    return _extract_json_object(raw_text)
+    parsed = _extract_json_object(raw_text)
+    return _normalize_recipe_dict(parsed)
+
+
+def _normalize_confidence(value: Any) -> str:
+    cleaned = str(value or "").strip().lower()
+    return cleaned if cleaned in {"high", "medium", "low"} else "medium"
+
+
+def _normalize_recipe_dict(raw: dict[str, Any]) -> dict[str, Any]:
+    """Map common LLM field variations (e.g. step.visual_state) to strict Recipe schema keys."""
+    ingredients: list[dict[str, Any]] = []
+    for ing in raw.get("ingredients") or []:
+        if not isinstance(ing, dict):
+            continue
+        name = str(ing.get("name") or "").strip()[:120]
+        if not name:
+            continue
+        raw_qty = ing.get("quantity")
+        qty = str(raw_qty).strip()[:120] if raw_qty is not None and str(raw_qty).strip() else None
+        ingredients.append(
+            {
+                "name": name,
+                "quantity": qty,
+                "confidence": _normalize_confidence(ing.get("confidence")),
+            }
+        )
+    if not ingredients:
+        ingredients.append(
+            {"name": "ingredients (see steps)", "quantity": None, "confidence": "low"}
+        )
+
+    steps: list[dict[str, Any]] = []
+    for idx, step in enumerate(raw.get("steps") or [], start=1):
+        if not isinstance(step, dict):
+            continue
+        cue = step.get("visual_cue") or step.get("visual_state")
+        instruction = str(step.get("instruction") or "").strip()[:1000] or f"Step {idx}"
+        raw_ts = step.get("timestamp")
+        ts = str(raw_ts).strip()[:16] if raw_ts is not None and str(raw_ts).strip() else None
+        steps.append(
+            {
+                "step": int(step.get("step") or idx),
+                "instruction": instruction,
+                "timestamp": ts,
+                "visual_cue": str(cue).strip()[:300] if cue and str(cue).strip() else None,
+                "confidence": _normalize_confidence(step.get("confidence")),
+            }
+        )
+    if not steps:
+        steps.append(
+            {
+                "step": 1,
+                "instruction": "Review uploaded video frames.",
+                "timestamp": "00:00",
+                "visual_cue": None,
+                "confidence": "low",
+            }
+        )
+
+    uncertain = [str(item) for item in (raw.get("uncertain_details") or []) if str(item).strip()]
+    title = str(raw.get("title") or "").strip()[:200] or "Untitled Recipe"
+    return {
+        "title": title,
+        "ingredients": ingredients,
+        "steps": steps,
+        "uncertain_details": uncertain,
+    }
 
 
 def run_recipe_agent(

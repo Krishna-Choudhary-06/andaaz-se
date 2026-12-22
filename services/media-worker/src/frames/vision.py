@@ -22,7 +22,7 @@ from .extractor import ExtractedFrame
 
 DEFAULT_BATCH_SIZE = 5
 DEFAULT_BEDROCK_MODEL_ID = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
-DEFAULT_GEMINI_MODEL_ID = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL_ID = "gemini-3.5-flash-lite"
 
 
 class VisionProvider(Protocol):

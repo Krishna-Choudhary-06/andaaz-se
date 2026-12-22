@@ -166,3 +166,30 @@ def test_run_recipe_agent_bedrock_falls_back_on_validation_exception(
         "Bedrock LLM unavailable" in detail
         for detail in result["recipe"]["uncertain_details"]
     )
+
+
+def test_normalize_recipe_dict_maps_visual_state_to_visual_cue() -> None:
+    from src.agent import _normalize_recipe_dict
+
+    normalized = _normalize_recipe_dict(
+        {
+            "title": "Paneer Chilli",
+            "ingredients": [
+                {"name": "paneer", "quantity": None, "confidence": "medium", "extra": "drop"}
+            ],
+            "steps": [
+                {
+                    "step": 1,
+                    "instruction": "Fry paneer cubes.",
+                    "timestamp": "00:05",
+                    "visual_state": "paneer cubes frying in hot oil",
+                    "confidence": "medium",
+                }
+            ],
+            "uncertain_details": [],
+            "extra_top": True,
+        }
+    )
+    assert validate_recipe(normalized)["valid"] is True
+    assert normalized["steps"][0]["visual_cue"] == "paneer cubes frying in hot oil"
+    assert "visual_state" not in normalized["steps"][0]
